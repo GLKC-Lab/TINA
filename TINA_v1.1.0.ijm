@@ -46,6 +46,17 @@ var BITDEPTH_8BIT = "Convert to 8-bit";
 var bitDepthMode = "Convert to 8-bit";
 
 macro "TINA" {
+    // With an argument string (e.g. from runMacro or the command line), TINA
+    // runs in headless mode without dialogs. See runHeadless() for options.
+    headlessArgs = getArgument();
+    if (headlessArgs != "") {
+        runHeadless(headlessArgs);
+    } else {
+        runInteractive();
+    }
+}
+
+function runInteractive() {
     Dialog.create("TINA");
     Dialog.addMessage("A workflow for microscopy image optimisation and batch preprocessing prior to quantitative analysis.");
     Dialog.addMessage("Select the preprocessing workflow to perform:");
@@ -165,30 +176,7 @@ function runSignalRefinementWorkflow() {
 
         roundCount = roundCount + 1;
 
-        settingsLabel = "RBR-" + cleanNumberForFilename(rbr) + "_settings";
-        anySettingTicked = 0;
-
-        if (slidingParaboloid == 1) {
-            settingsLabel = settingsLabel + "-SlidingParaboloid";
-            anySettingTicked = 1;
-        }
-
-        if (disableSmoothing == 1) {
-            settingsLabel = settingsLabel + "-DisableSmoothing";
-            anySettingTicked = 1;
-        }
-
-        if (anySettingTicked == 0) {
-            settingsLabel = settingsLabel + "-None";
-        }
-
-        if (applyMedianRefinement == 1) {
-            settingsLabel = settingsLabel + "_MedianFilterNoiseReduction-Yes";
-        } else {
-            settingsLabel = settingsLabel + "_MedianFilterNoiseReduction-No";
-        }
-
-        settingsLabel = safeFilename(settingsLabel);
+        settingsLabel = buildSettingsLabel(rbr, slidingParaboloid, disableSmoothing, applyMedianRefinement);
 
         roundLog = "Round " + roundCount + ": RBR=" + rbr;
         roundLog = roundLog + ", Sliding paraboloid=" + yesNo(slidingParaboloid);
@@ -299,7 +287,10 @@ function runSignalRefinementWorkflow() {
     showMessage("Signal Refinement Complete", "Signal refinement completed.\n\nImages and log saved in:\n" + optDir);
 }
 
-function processOneSignalRefinementImage(path, imageLabel, optDir, settingsLabel, previousSettingsLabel, rbr, slidingParaboloid, disableSmoothing, inputPolarity, previewLUT, applyMedianRefinement, syncComparisonWindows) {
+function createRefinementPreviews(path, imageLabel, optDir, settingsLabel, rbr, slidingParaboloid, disableSmoothing, inputPolarity, previewLUT, applyMedianRefinement) {
+    // Creates and saves the processed and binary preview images for one test
+    // image and returns their image IDs. Shared by the interactive workflow
+    // and headless preview mode.
     open(path);
 
     getPixelSize(originalUnit, originalPixelWidth, originalPixelHeight, originalVoxelDepth);
@@ -346,6 +337,14 @@ function processOneSignalRefinementImage(path, imageLabel, optDir, settingsLabel
     restoreSettings();
     applyCalibration(originalPixelWidth, originalPixelHeight, originalVoxelDepth, originalUnit);
     saveAs("Tiff", optDir + binaryTitle + ".tif");
+
+    return newArray(processedID, binaryID);
+}
+
+function processOneSignalRefinementImage(path, imageLabel, optDir, settingsLabel, previousSettingsLabel, rbr, slidingParaboloid, disableSmoothing, inputPolarity, previewLUT, applyMedianRefinement, syncComparisonWindows) {
+    previewIDs = createRefinementPreviews(path, imageLabel, optDir, settingsLabel, rbr, slidingParaboloid, disableSmoothing, inputPolarity, previewLUT, applyMedianRefinement);
+    processedID = previewIDs[0];
+    binaryID = previewIDs[1];
 
     prevProcessedID = -1;
     prevBinaryID = -1;
@@ -631,35 +630,14 @@ function runSignalStandardisationWorkflow() {
         }
     }
 
-    // Build the list of files to process. Hidden files (names starting with
-    // ".", e.g. macOS "._image.tif" resource files) are skipped and logged.
-    list = getFileList(inputDir);
-    candidates = newArray(0);
-    hiddenSkipped = newArray(0);
-
-    for (i = 0; i < list.length; i++) {
-        filename = list[i];
-        lower = toLowerCase(filename);
-        if (endsWith(lower, ".tif") || endsWith(lower, ".tiff")) {
-            if (startsWith(filename, ".")) {
-                hiddenSkipped = Array.concat(hiddenSkipped, filename);
-            } else {
-                candidates = Array.concat(candidates, filename);
-            }
-        }
-    }
+    candidates = getTiffCandidates(inputDir);
 
     if (candidates.length == 0) {
         exit("No TIFF images (.tif or .tiff) were found in:\n" + inputDir + "\n\nNo files were written.");
     }
 
     // Warn before overwriting outputs from an earlier run.
-    existingOutputs = 0;
-    for (i = 0; i < candidates.length; i++) {
-        if (File.exists(getStandardisedOutputPath(outputDir, candidates[i], extension))) {
-            existingOutputs = existingOutputs + 1;
-        }
-    }
+    existingOutputs = countExistingOutputs(outputDir, candidates, extension);
 
     skipExisting = 0;
     if (existingOutputs > 0) {
@@ -678,6 +656,17 @@ function runSignalStandardisationWorkflow() {
             skipExisting = 1;
         }
     }
+
+    summary = runStandardisationCore(inputDir, outputDir, groupName, extension, inputPolarity, outputPolarity, rbr, slidingParaboloid, disableSmoothing, applyMedian, skipExisting);
+    showMessage("Signal Standardisation Complete", summary);
+}
+
+function runStandardisationCore(inputDir, outputDir, groupName, extension, inputPolarity, outputPolarity, rbr, slidingParaboloid, disableSmoothing, applyMedian, skipExisting) {
+    // Processes every eligible TIFF in inputDir and returns a summary string.
+    // Shared by the interactive workflow and headless mode, so both run
+    // exactly the same processing and logging.
+    candidates = getTiffCandidates(inputDir);
+    hiddenSkipped = getHiddenTiffs(inputDir);
 
     startMs = getTime();
     startDateTime = getTimestampString();
@@ -784,7 +773,43 @@ function runSignalStandardisationWorkflow() {
         summary = summary + "\n" + polarityWarningCount + " processed image(s) had a polarity warning. Their background still appeared light\nafter TINA's polarity step, which may mean the original polarity setting does not match them.\nThey are listed in the log; please check them before analysis.\n";
     }
     summary = summary + "\nLog saved to:\n" + logPath;
-    showMessage("Signal Standardisation Complete", summary);
+    return summary;
+}
+
+function getTiffCandidates(inputDir) {
+    // TIFF files in inputDir, excluding hidden files (names starting with ".",
+    // e.g. macOS "._image.tif" resource files).
+    list = getFileList(inputDir);
+    candidates = newArray(0);
+    for (i = 0; i < list.length; i++) {
+        lower = toLowerCase(list[i]);
+        if ((endsWith(lower, ".tif") || endsWith(lower, ".tiff")) && !startsWith(list[i], ".")) {
+            candidates = Array.concat(candidates, list[i]);
+        }
+    }
+    return candidates;
+}
+
+function getHiddenTiffs(inputDir) {
+    list = getFileList(inputDir);
+    hidden = newArray(0);
+    for (i = 0; i < list.length; i++) {
+        lower = toLowerCase(list[i]);
+        if ((endsWith(lower, ".tif") || endsWith(lower, ".tiff")) && startsWith(list[i], ".")) {
+            hidden = Array.concat(hidden, list[i]);
+        }
+    }
+    return hidden;
+}
+
+function countExistingOutputs(outputDir, candidates, extension) {
+    existing = 0;
+    for (i = 0; i < candidates.length; i++) {
+        if (File.exists(getStandardisedOutputPath(outputDir, candidates[i], extension))) {
+            existing = existing + 1;
+        }
+    }
+    return existing;
 }
 
 function processOneSignalStandardisationImage(path, outputPath, rbr, slidingParaboloid, disableSmoothing, inputPolarity, applyMedian, outputPolarity) {
@@ -850,8 +875,197 @@ function processOneSignalStandardisationImage(path, outputPath, rbr, slidingPara
     return "OK | " + description + " | output bit depth: " + outputBitDepth + " | output inverted: " + outputInverted + polarityNote;
 }
 
+function buildSettingsLabel(rbr, slidingParaboloid, disableSmoothing, applyMedianRefinement) {
+    // Filename label describing one combination of tested settings.
+    settingsLabel = "RBR-" + cleanNumberForFilename(rbr) + "_settings";
+    anySettingTicked = 0;
+
+    if (slidingParaboloid == 1) {
+        settingsLabel = settingsLabel + "-SlidingParaboloid";
+        anySettingTicked = 1;
+    }
+
+    if (disableSmoothing == 1) {
+        settingsLabel = settingsLabel + "-DisableSmoothing";
+        anySettingTicked = 1;
+    }
+
+    if (anySettingTicked == 0) {
+        settingsLabel = settingsLabel + "-None";
+    }
+
+    if (applyMedianRefinement == 1) {
+        settingsLabel = settingsLabel + "_MedianFilterNoiseReduction-Yes";
+    } else {
+        settingsLabel = settingsLabel + "_MedianFilterNoiseReduction-No";
+    }
+
+    settingsLabel = safeFilename(settingsLabel);
+    return settingsLabel;
+}
+
 function getStandardisedOutputPath(outputDir, filename, extension) {
     return outputDir + safeFilename(stripExtension(filename)) + extension + ".tif";
+}
+
+// ============================================================================
+// HEADLESS MODE (no dialogs; used for automated testing and scripting)
+// ============================================================================
+//
+// Run with an argument string of key=value pairs (use [ ] around values that
+// contain spaces), for example:
+//   runMacro("/path/TINA_v1.1.0.ijm", "mode=standardise input=[/in/] output=[/out/] rbr=50");
+//
+// Keys (defaults in brackets):
+//   mode        standardise | preview   (required)
+//   input       input folder            (required)
+//   output      output folder           (required; must differ from input)
+//   group       group name              [Group_A]
+//   inpolarity  dark | light            [dark]
+//   bitdepth    8bit | keep             [8bit]
+//   rbr         rolling ball radius     [50]
+//   sliding     true | false            [true]
+//   disable     true | false            [false]   (disable smoothing)
+//   median      true | false            [true]
+// standardise only:
+//   suffix      output filename suffix  [_standardised]
+//   outpolarity dark | light            [dark]
+//   existing    skip | overwrite | stop [stop]    (when outputs already exist)
+// preview only (creates the Signal Refinement processed and binary previews
+// for every TIFF in the input folder, in output/Signal refinement/):
+//   lut         preview LUT             [Fire]
+//
+// Results and errors are written with print() (stdout in -batch mode).
+// Errors start with "TINA ERROR:"; a finished run prints "TINA DONE".
+
+function runHeadless(args) {
+    mode = getHeadlessOption(args, "mode", "");
+    inputDir = getHeadlessOption(args, "input", "");
+    outputDir = getHeadlessOption(args, "output", "");
+
+    if (mode != "standardise" && mode != "preview") {
+        print("TINA ERROR: mode must be 'standardise' or 'preview'.");
+        return;
+    }
+    if (inputDir == "" || !File.isDirectory(inputDir)) {
+        print("TINA ERROR: input folder not found: " + inputDir);
+        return;
+    }
+    if (outputDir == "") {
+        print("TINA ERROR: output folder not given.");
+        return;
+    }
+    inputDir = ensureTrailingSeparator(inputDir);
+    outputDir = ensureTrailingSeparator(outputDir);
+    if (isSameFolder(inputDir, outputDir)) {
+        print("TINA ERROR: the output folder must differ from the input folder. No files were written.");
+        return;
+    }
+    if (!File.isDirectory(outputDir)) {
+        File.makeDirectory(outputDir);
+    }
+
+    groupName = getHeadlessOption(args, "group", "Group_A");
+    inputPolarity = headlessPolarity(getHeadlessOption(args, "inpolarity", "dark"));
+    bitDepthMode = BITDEPTH_8BIT;
+    if (toLowerCase(getHeadlessOption(args, "bitdepth", "8bit")) == "keep") {
+        bitDepthMode = BITDEPTH_KEEP;
+    }
+    rbr = parseFloat(getHeadlessOption(args, "rbr", "50"));
+    if (!isValidRBR(rbr)) {
+        print("TINA ERROR: rbr must be a number greater than 0.");
+        return;
+    }
+    slidingParaboloid = headlessBoolean(getHeadlessOption(args, "sliding", "true"));
+    disableSmoothing = headlessBoolean(getHeadlessOption(args, "disable", "false"));
+    applyMedian = headlessBoolean(getHeadlessOption(args, "median", "true"));
+
+    candidates = getTiffCandidates(inputDir);
+    if (candidates.length == 0) {
+        print("TINA ERROR: no TIFF images found in " + inputDir + ". No files were written.");
+        return;
+    }
+
+    if (mode == "standardise") {
+        extension = getHeadlessOption(args, "suffix", "_standardised");
+        outputPolarity = headlessPolarity(getHeadlessOption(args, "outpolarity", "dark"));
+        existingMode = toLowerCase(getHeadlessOption(args, "existing", "stop"));
+
+        skipExisting = 0;
+        if (countExistingOutputs(outputDir, candidates, extension) > 0) {
+            if (existingMode == "skip") {
+                skipExisting = 1;
+            } else if (existingMode != "overwrite") {
+                print("TINA ERROR: output files already exist in " + outputDir + ". Use existing=skip or existing=overwrite. No files were written.");
+                return;
+            }
+        }
+
+        summary = runStandardisationCore(inputDir, outputDir, groupName, extension, inputPolarity, outputPolarity, rbr, slidingParaboloid, disableSmoothing, applyMedian, skipExisting);
+        print(summary);
+    } else {
+        previewLUT = getHeadlessOption(args, "lut", "Fire");
+        optDir = outputDir + "Signal refinement" + File.separator;
+        File.makeDirectory(optDir);
+        settingsLabel = buildSettingsLabel(rbr, slidingParaboloid, disableSmoothing, applyMedian);
+
+        paths = newArray(candidates.length);
+        for (i = 0; i < candidates.length; i++) {
+            paths[i] = inputDir + candidates[i];
+        }
+        labels = makeUniqueImageLabels(paths);
+
+        setBatchMode(true);
+        for (i = 0; i < paths.length; i++) {
+            if (!tryOpenImage(paths[i])) {
+                print("TINA preview: " + candidates[i] + " | FAILED | could not be opened as an image");
+                continue;
+            }
+            singlePlane = isSinglePlane();
+            close();
+            if (!singlePlane) {
+                print("TINA preview: " + candidates[i] + " | NOT SUPPORTED | multi-plane image");
+                continue;
+            }
+            previewIDs = createRefinementPreviews(paths[i], labels[i], optDir, settingsLabel, rbr, slidingParaboloid, disableSmoothing, inputPolarity, previewLUT, applyMedian);
+            selectImage(previewIDs[1]);
+            close();
+            selectImage(previewIDs[0]);
+            close();
+            print("TINA preview: " + candidates[i] + " | OK | " + settingsLabel + "_" + labels[i]);
+        }
+        setBatchMode(false);
+    }
+
+    print("TINA DONE");
+}
+
+function getHeadlessOption(args, key, defaultValue) {
+    // ImageJ's own options parser: handles key=value and key=[value with spaces].
+    value = call("ij.Macro.getValue", args, key, defaultValue);
+    return value;
+}
+
+function headlessPolarity(value) {
+    if (toLowerCase(value) == "light") {
+        return POLARITY_LIGHT;
+    }
+    return POLARITY_DARK;
+}
+
+function headlessBoolean(value) {
+    value = toLowerCase(value);
+    if (value == "true" || value == "yes" || value == "1") {
+        return 1;
+    }
+    return 0;
+}
+
+function ensureTrailingSeparator(path) {
+    if (endsWith(path, "/") || endsWith(path, "\\")) {
+        return path;
+    }
+    return path + File.separator;
 }
 
 // ============================================================================
