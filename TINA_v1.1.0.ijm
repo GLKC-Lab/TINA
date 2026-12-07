@@ -1471,20 +1471,29 @@ function writeSignalStandardisationLogFooter(logPath, endDateTime, elapsedSecond
 }
 
 function getTimestampString() {
-    getDateAndTime(year, month, dayOfWeek, dayOfMonth, hour, minute, second, msec);
-    return "" + year + "-" + pad2(month + 1) + "-" + pad2(dayOfMonth) + " " + pad2(hour) + ":" + pad2(minute) + ":" + pad2(second);
+    parts = getTimestampParts();
+    return parts[0] + "-" + parts[1] + "-" + parts[2] + " " + parts[3] + ":" + parts[4] + ":" + parts[5];
 }
 
 function getFilenameTimestamp() {
-    getDateAndTime(year, month, dayOfWeek, dayOfMonth, hour, minute, second, msec);
-    return "" + year + pad2(month + 1) + pad2(dayOfMonth) + "-" + pad2(hour) + pad2(minute) + pad2(second);
+    parts = getTimestampParts();
+    return parts[0] + parts[1] + parts[2] + "-" + parts[3] + parts[4] + parts[5];
 }
 
-function pad2(n) {
-    if (n < 10) {
-        return "0" + n;
+function getTimestampParts() {
+    // Year, month, day, hour, minute, second as zero-padded strings.
+    getDateAndTime(year, month, dayOfWeek, dayOfMonth, hour, minute, second, msec);
+    month = month + 1;
+    values = newArray(year, month, dayOfMonth, hour, minute, second);
+    parts = newArray(6);
+    for (i = 0; i < 6; i++) {
+        text = "" + values[i];
+        if (values[i] < 10) {
+            text = "0" + text;
+        }
+        parts[i] = text;
     }
-    return "" + n;
+    return parts;
 }
 
 function getBaseNameFromPath(path) {
