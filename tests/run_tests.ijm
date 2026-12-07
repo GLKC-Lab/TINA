@@ -368,7 +368,16 @@ function checkCalibration(name, path) {
     open(path);
     getPixelSize(unit, pw, ph);
     close();
-    check(name, (unit == "micron" || unit == "um" || indexOf(unit, "m") > 0) && pw == 0.65 && ph == 0.65);
+    ok = false;
+    if (pw == 0.65 && ph == 0.65) {
+        if (unit == "micron" || unit == "um" || indexOf(unit, "m") > 0) {
+            ok = true;
+        }
+    }
+    if (!ok) {
+        note("      calibration read back as: " + pw + " x " + ph + " " + unit);
+    }
+    check(name, ok);
 }
 
 function checkBitDepth(name, path, expected) {
