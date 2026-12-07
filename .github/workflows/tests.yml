@@ -2,13 +2,17 @@ name: TINA tests
 
 on:
   push:
-  pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     name: ImageJ ${{ matrix.imagej }} / Java ${{ matrix.java }}
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
@@ -32,7 +36,7 @@ jobs:
           TINA=$(ls TINA_v*.ijm | sort -V | tail -1)
           WORK="$RUNNER_TEMP/tina_work/"
           rm -rf "$WORK"
-          timeout 600 xvfb-run -a java -jar ij.jar -batch tests/run_tests.ijm "tina=[$PWD/$TINA] work=[$WORK]" || true
+          timeout 300 xvfb-run -a java -jar ij.jar -batch tests/run_tests.ijm "tina=[$PWD/$TINA] work=[$WORK]" || true
           echo "----- test_results.txt -----"
           cat "$WORK/test_results.txt" || { echo "No results file: the test macro did not finish."; exit 1; }
           tail -n 1 "$WORK/test_results.txt" | grep -q "RESULT: PASS"

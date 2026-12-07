@@ -200,6 +200,7 @@ File.saveString(report, work + "test_results.txt");
 // ============================================================================
 
 function runTina(tinaArgs) {
+    print("runTina: " + tinaArgs);
     run("Close All");
     runMacro(tinaPath, tinaArgs);
     run("Close All");

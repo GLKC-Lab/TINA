@@ -45,6 +45,9 @@ var BITDEPTH_KEEP = "Keep original bit depth";
 var BITDEPTH_8BIT = "Convert to 8-bit";
 var bitDepthMode = "Convert to 8-bit";
 
+// True when running without dialogs (see runHeadless). Progress is printed.
+var headlessMode = false;
+
 macro "TINA" {
     // With an argument string (e.g. from runMacro or the command line), TINA
     // runs in headless mode without dialogs. See runHeadless() for options.
@@ -714,6 +717,9 @@ function runStandardisationCore(inputDir, outputDir, groupName, extension, input
             continue;
         }
 
+        if (headlessMode) {
+            print("TINA headless: processing " + filename);
+        }
         result = processOneSignalStandardisationImage(
             fullPath,
             outputPath,
@@ -726,6 +732,9 @@ function runStandardisationCore(inputDir, outputDir, groupName, extension, input
         );
 
         File.append(filename + " | " + result, logPath);
+        if (headlessMode) {
+            print("TINA headless: " + filename + " | " + result);
+        }
 
         if (startsWith(result, "OK")) {
             processedCount = processedCount + 1;
@@ -939,6 +948,8 @@ function getStandardisedOutputPath(outputDir, filename, extension) {
 // Errors start with "TINA ERROR:"; a finished run prints "TINA DONE".
 
 function runHeadless(args) {
+    headlessMode = true;
+    print("TINA headless: start (" + args + ")");
     mode = getHeadlessOption(args, "mode", "");
     inputDir = getHeadlessOption(args, "input", "");
     outputDir = getHeadlessOption(args, "output", "");
