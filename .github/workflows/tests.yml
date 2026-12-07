@@ -36,7 +36,7 @@ jobs:
           TINA=$(ls TINA_v*.ijm | sort -V | tail -1)
           WORK="$RUNNER_TEMP/tina_work/"
           rm -rf "$WORK"
-          timeout 300 xvfb-run -a java -jar ij.jar -batch tests/run_tests.ijm "tina=[$PWD/$TINA] work=[$WORK]" || true
+          timeout 300 java -Djava.awt.headless=true -jar ij.jar -batch tests/run_tests.ijm "tina=[$PWD/$TINA] work=[$WORK]" || true
           echo "----- test_results.txt -----"
           cat "$WORK/test_results.txt" || { echo "No results file: the test macro did not finish."; exit 1; }
           tail -n 1 "$WORK/test_results.txt" | grep -q "RESULT: PASS"
