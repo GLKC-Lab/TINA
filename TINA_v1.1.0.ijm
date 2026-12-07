@@ -29,8 +29,15 @@
 // DOI:        https://doi.org/10.5281/zenodo.20541754
 // Licence:    MIT
 // ============================================================================
-// Version: 1.0.1
+// Version: 1.1.0
 // ============================================================================
+
+// Single source of truth for the version reported in dialogs and logs.
+var TINA_VERSION = "1.1.0";
+
+// Polarity labels used throughout the GUI and logs.
+var POLARITY_DARK = "Dark background with bright signal";
+var POLARITY_LIGHT = "Light background with dark signal";
 
 macro "TINA" {
     Dialog.create("TINA");
@@ -57,9 +64,10 @@ function runSignalRefinementWorkflow() {
 
     Dialog.create("Signal Refinement Workflow");
     Dialog.addMessage("Evaluate background correction settings using representative test images before applying them across the full image set.");
-    Dialog.addNumber("Number of test images", 3);
+    Dialog.addNumber("Number of test images (1-7)", 3);
     Dialog.addString("Experimental group or image set name", "Group_A");
-    Dialog.addChoice("Original image polarity", newArray("Dark background with bright signal", "Light background with dark signal"), "Dark background with bright signal");
+    Dialog.addChoice("Original image polarity", newArray(POLARITY_DARK, POLARITY_LIGHT), POLARITY_DARK);
+    Dialog.addMessage(getPolarityGuidanceText());
     Dialog.addChoice("Viewing LUT for processed preview", newArray("Fire", "Grays", "Green", "Cyan", "Magenta", "Red", "Blue"), "Fire");
     Dialog.addCheckbox("Open Synchronize Windows during comparison", true);
     Dialog.show();
@@ -70,6 +78,10 @@ function runSignalRefinementWorkflow() {
     previewLUT = Dialog.getChoice();
     syncComparisonWindows = Dialog.getCheckbox();
 
+    if (isNaN(numTestImages)) {
+        exit("The number of test images must be a whole number from 1 to 7.");
+    }
+    numTestImages = round(numTestImages);
     if (numTestImages < 1) {
         numTestImages = 1;
     }
@@ -86,36 +98,56 @@ function runSignalRefinementWorkflow() {
         }
     }
 
-    outputBase = getDirectory("Choose or create a folder to save signal refinement outputs");
-    if (outputBase == "") {
-        exit("No output location selected.");
-    }
+    // Unique, filename-safe labels for each test image. Two test images with
+    // the same filename (from different folders) would otherwise overwrite
+    // each other's preview files.
+    imageLabels = makeUniqueImageLabels(imagePaths);
 
-    optDir = outputBase + "Signal refinement" + File.separator;
-    File.makeDirectory(optDir);
+    // Check that every test image can be opened, is a single plane, and
+    // appears to match the selected polarity, before any processing starts.
+    imageInfo = checkTestImages(imagePaths, imageLabels, inputPolarity);
 
-    testedSettingsLog = "";
-    testedImageAssessmentLog = "";
+    optDir = chooseSignalRefinementFolder();
+    outputBase = File.getParent(optDir) + File.separator;
+
+    runTimestamp = getTimestampString();
+    logPath = optDir + safeFilename(groupName) + "_signal_refinement_log_" + getFilenameTimestamp() + ".txt";
+
+    // The log is written at the start and extended after every round, so the
+    // record of completed rounds survives if the workflow is cancelled.
+    writeSignalRefinementLogHeader(logPath, groupName, runTimestamp, inputPolarity, previewLUT, numTestImages, outputBase, optDir, imagePaths, imageLabels, imageInfo);
+
     roundCount = 0;
     keepTesting = 1;
     previousSettingsLabel = "";
+
+    // Settings dialog defaults; updated to the last tested round.
+    rbr = 50;
+    slidingParaboloid = 1;
+    disableSmoothing = 0;
+    applyMedianRefinement = 1;
 
     while (keepTesting == 1) {
         Dialog.create("Background Correction Settings");
         Dialog.addMessage("Select the rolling ball radius and background correction options to evaluate.");
         Dialog.addMessage("RBR guide: lower RBR values produce stronger background correction, while higher RBR values produce weaker background correction.");
-        Dialog.addNumber("Rolling ball radius", 50);
-        Dialog.addCheckbox("Light background", false);
-        Dialog.addCheckbox("Sliding paraboloid", true);
-        Dialog.addCheckbox("Disable smoothing", false);
-        Dialog.addChoice("Apply median filter to reduce noise after background correction?", newArray("Yes", "No"), "Yes");
+        Dialog.addNumber("Rolling ball radius (pixels)", rbr);
+        Dialog.addCheckbox("Sliding paraboloid", slidingParaboloid);
+        Dialog.addCheckbox("Disable smoothing", disableSmoothing);
+        Dialog.addChoice("Apply median filter to reduce noise after background correction?", newArray("Yes", "No"), yesNo(applyMedianRefinement));
+        Dialog.addMessage(getLightBackgroundNoteText());
         Dialog.show();
 
         rbr = Dialog.getNumber();
-        lightBackground = Dialog.getCheckbox();
         slidingParaboloid = Dialog.getCheckbox();
         disableSmoothing = Dialog.getCheckbox();
         noiseReductionChoice = Dialog.getChoice();
+
+        if (!isValidRBR(rbr)) {
+            showMessage("Invalid rolling ball radius", "The rolling ball radius must be a number greater than 0.\n\nPlease enter the settings again.");
+            rbr = 50;
+            continue;
+        }
 
         applyMedianRefinement = 0;
         if (noiseReductionChoice == "Yes") {
@@ -126,11 +158,6 @@ function runSignalRefinementWorkflow() {
 
         settingsLabel = "RBR-" + cleanNumberForFilename(rbr) + "_settings";
         anySettingTicked = 0;
-
-        if (lightBackground == 1) {
-            settingsLabel = settingsLabel + "-LightBackground";
-            anySettingTicked = 1;
-        }
 
         if (slidingParaboloid == 1) {
             settingsLabel = settingsLabel + "-SlidingParaboloid";
@@ -154,11 +181,10 @@ function runSignalRefinementWorkflow() {
 
         settingsLabel = safeFilename(settingsLabel);
 
-        testedSettingsLog = testedSettingsLog + "Round " + roundCount + ": RBR=" + rbr;
-        testedSettingsLog = testedSettingsLog + ", Light background=" + yesNo(lightBackground);
-        testedSettingsLog = testedSettingsLog + ", Sliding paraboloid=" + yesNo(slidingParaboloid);
-        testedSettingsLog = testedSettingsLog + ", Disable smoothing=" + yesNo(disableSmoothing);
-        testedSettingsLog = testedSettingsLog + ", Median filter for noise reduction after background correction=" + yesNo(applyMedianRefinement) + "\n";
+        roundLog = "Round " + roundCount + ": RBR=" + rbr;
+        roundLog = roundLog + ", Sliding paraboloid=" + yesNo(slidingParaboloid);
+        roundLog = roundLog + ", Disable smoothing=" + yesNo(disableSmoothing);
+        roundLog = roundLog + ", Median filter for noise reduction after background correction=" + yesNo(applyMedianRefinement) + "\n";
 
         roundSummary = "Signal refinement assessment results for this round:\n\n";
         countOverCorrected = 0;
@@ -166,15 +192,13 @@ function runSignalRefinementWorkflow() {
         countUnderCorrected = 0;
 
         for (i = 0; i < numTestImages; i++) {
-            currentImageName = getBaseNameFromPath(imagePaths[i]);
-
             currentAssessment = processOneSignalRefinementImage(
                 imagePaths[i],
+                imageLabels[i],
                 optDir,
                 settingsLabel,
                 previousSettingsLabel,
                 rbr,
-                lightBackground,
                 slidingParaboloid,
                 disableSmoothing,
                 inputPolarity,
@@ -183,8 +207,8 @@ function runSignalRefinementWorkflow() {
                 syncComparisonWindows
             );
 
-            roundSummary = roundSummary + currentImageName + ": " + currentAssessment + "\n";
-            testedImageAssessmentLog = testedImageAssessmentLog + "Round " + roundCount + ", " + currentImageName + ": " + currentAssessment + "\n";
+            roundSummary = roundSummary + imageLabels[i] + ": " + currentAssessment + "\n";
+            roundLog = roundLog + "    " + imageLabels[i] + ": " + currentAssessment + "\n";
 
             if (currentAssessment == "RBR too low: over-corrected background") {
                 countOverCorrected = countOverCorrected + 1;
@@ -197,6 +221,8 @@ function runSignalRefinementWorkflow() {
             }
         }
 
+        File.append(roundLog, logPath);
+
         roundSummary = roundSummary + "\nSummary:\n";
         roundSummary = roundSummary + "RBR too low: over-corrected background: " + countOverCorrected + "\n";
         roundSummary = roundSummary + "Suitable background correction: " + countSuitable + "\n";
@@ -205,7 +231,7 @@ function runSignalRefinementWorkflow() {
         previousSettingsLabel = settingsLabel;
 
         continueMessage = roundSummary;
-        continueMessage = continueMessage + "\nImages from this round have been saved.\n";
+        continueMessage = continueMessage + "\nImages from this round have been saved and the log has been updated.\n";
 
         continueYes = "Yes - Trial another combination of signal optimisation settings";
         continueNo = "No - I have chosen my signal optimisation settings";
@@ -225,66 +251,57 @@ function runSignalRefinementWorkflow() {
         }
     }
 
-    Dialog.create("Selected Signal Refinement Settings");
-    Dialog.addMessage("Record the final background correction settings selected for signal standardisation.");
-    Dialog.addString("Experimental group or image set name", groupName);
-    Dialog.addNumber("Selected rolling ball radius", 50);
-    Dialog.addCheckbox("Selected: Light background", false);
-    Dialog.addCheckbox("Selected: Sliding paraboloid", true);
-    Dialog.addCheckbox("Selected: Disable smoothing", false);
-    Dialog.addChoice("Selected: Apply median filter to reduce noise after background correction?", newArray("Yes", "No"), "Yes");
-    Dialog.show();
+    // Final settings are prefilled with the last tested round to reduce
+    // transcription errors; the user can still change any value.
+    finalRBR = -1;
+    while (!isValidRBR(finalRBR)) {
+        Dialog.create("Selected Signal Refinement Settings");
+        Dialog.addMessage("Record the final background correction settings selected for signal standardisation.\nValues are prefilled with the last tested round.");
+        Dialog.addNumber("Selected rolling ball radius (pixels)", rbr);
+        Dialog.addCheckbox("Selected: Sliding paraboloid", slidingParaboloid);
+        Dialog.addCheckbox("Selected: Disable smoothing", disableSmoothing);
+        Dialog.addChoice("Selected: Apply median filter to reduce noise after background correction?", newArray("Yes", "No"), yesNo(applyMedianRefinement));
+        Dialog.show();
 
-    finalGroupName = Dialog.getString();
-    finalRBR = Dialog.getNumber();
-    finalLightBackground = Dialog.getCheckbox();
-    finalSlidingParaboloid = Dialog.getCheckbox();
-    finalDisableSmoothing = Dialog.getCheckbox();
-    finalNoiseChoice = Dialog.getChoice();
+        finalRBR = Dialog.getNumber();
+        finalSlidingParaboloid = Dialog.getCheckbox();
+        finalDisableSmoothing = Dialog.getCheckbox();
+        finalNoiseChoice = Dialog.getChoice();
+
+        if (!isValidRBR(finalRBR)) {
+            showMessage("Invalid rolling ball radius", "The rolling ball radius must be a number greater than 0.");
+        }
+    }
 
     finalApplyMedian = 0;
     if (finalNoiseChoice == "Yes") {
         finalApplyMedian = 1;
     }
 
-    logPath = optDir + safeFilename(finalGroupName) + "_signal_refinement_log.txt";
-
-    writeSignalRefinementLog(
+    writeSignalRefinementLogFooter(
         logPath,
-        finalGroupName,
-        inputPolarity,
         finalRBR,
-        finalLightBackground,
         finalSlidingParaboloid,
         finalDisableSmoothing,
         finalApplyMedian,
-        numTestImages,
-        roundCount,
-        outputBase,
-        optDir,
-        testedSettingsLog,
-        testedImageAssessmentLog
+        roundCount
     );
 
     showMessage("Signal Refinement Complete", "Signal refinement completed.\n\nImages and log saved in:\n" + optDir);
 }
 
-function processOneSignalRefinementImage(path, optDir, settingsLabel, previousSettingsLabel, rbr, lightBackground, slidingParaboloid, disableSmoothing, inputPolarity, previewLUT, applyMedianRefinement, syncComparisonWindows) {
+function processOneSignalRefinementImage(path, imageLabel, optDir, settingsLabel, previousSettingsLabel, rbr, slidingParaboloid, disableSmoothing, inputPolarity, previewLUT, applyMedianRefinement, syncComparisonWindows) {
     open(path);
-
-    originalTitle = getTitle();
-    baseName = stripExtension(originalTitle);
-    baseName = safeFilename(baseName);
 
     getPixelSize(originalUnit, originalPixelWidth, originalPixelHeight, originalVoxelDepth);
 
     run("8-bit");
 
-    if (inputPolarity == "Light background with dark signal") {
+    if (inputPolarity == POLARITY_LIGHT) {
         run("Invert");
     }
 
-    applyBackgroundCorrection(rbr, lightBackground, slidingParaboloid, disableSmoothing);
+    applyBackgroundCorrection(rbr, slidingParaboloid, disableSmoothing);
 
     if (applyMedianRefinement == 1) {
         run("Median...", "radius=1");
@@ -293,7 +310,7 @@ function processOneSignalRefinementImage(path, optDir, settingsLabel, previousSe
     applyCalibration(originalPixelWidth, originalPixelHeight, originalVoxelDepth, originalUnit);
     applyLUT(previewLUT);
 
-    processedTitle = settingsLabel + "_" + baseName + "_processed";
+    processedTitle = settingsLabel + "_" + imageLabel + "_processed";
     rename(processedTitle);
     processedID = getImageID();
 
@@ -302,7 +319,7 @@ function processOneSignalRefinementImage(path, optDir, settingsLabel, previousSe
 
     selectImage(processedID);
 
-    binaryTitle = settingsLabel + "_" + baseName + "_binary";
+    binaryTitle = settingsLabel + "_" + imageLabel + "_binary";
     run("Duplicate...", "title=[" + binaryTitle + "]");
     binaryID = getImageID();
 
@@ -317,8 +334,8 @@ function processOneSignalRefinementImage(path, optDir, settingsLabel, previousSe
     prevBinaryID = -1;
 
     if (previousSettingsLabel != "") {
-        previousProcessedPath = optDir + previousSettingsLabel + "_" + baseName + "_processed.tif";
-        previousBinaryPath = optDir + previousSettingsLabel + "_" + baseName + "_binary.tif";
+        previousProcessedPath = optDir + previousSettingsLabel + "_" + imageLabel + "_processed.tif";
+        previousBinaryPath = optDir + previousSettingsLabel + "_" + imageLabel + "_binary.tif";
 
         if (File.exists(previousProcessedPath)) {
             open(previousProcessedPath);
@@ -387,7 +404,7 @@ function processOneSignalRefinementImage(path, optDir, settingsLabel, previousSe
     }
 
     Dialog.create("Assess Background Correction");
-    rateMessage = "Image: " + baseName + "\n\nAssess the suitability of the current background correction setting.\n\nLower RBR values produce stronger background correction. Higher RBR values produce weaker background correction.";
+    rateMessage = "Image: " + imageLabel + "\n\nAssess the suitability of the current background correction setting.\n\nLower RBR values produce stronger background correction. Higher RBR values produce weaker background correction.";
     Dialog.addMessage(rateMessage);
     Dialog.addChoice("Signal refinement assessment", newArray("RBR too low: over-corrected background", "Suitable background correction", "RBR too high: under-corrected background"), "Suitable background correction");
     Dialog.show();
@@ -420,6 +437,111 @@ function processOneSignalRefinementImage(path, optDir, settingsLabel, previousSe
     return assessmentResult;
 }
 
+function checkTestImages(imagePaths, imageLabels, inputPolarity) {
+    // Opens each test image once (in batch mode, nothing is saved) to confirm
+    // it can be opened, is a single plane, and appears to match the selected
+    // polarity. Returns a per-image description for the log.
+    n = imagePaths.length;
+    info = newArray(n);
+    problems = "";
+    polarityWarnings = "";
+
+    setBatchMode(true);
+    for (i = 0; i < n; i++) {
+        if (!tryOpenImage(imagePaths[i])) {
+            problems = problems + imageLabels[i] + ": could not be opened as an image.\n";
+            info[i] = "could not be opened";
+            continue;
+        }
+
+        info[i] = describeOpenImage();
+
+        if (!isSinglePlane()) {
+            problems = problems + imageLabels[i] + ": " + describePlanes() + ". TINA currently supports single-plane images only.\n";
+            close();
+            continue;
+        }
+
+        // Same polarity steps as processing (on this temporary copy only).
+        run("8-bit");
+        if (inputPolarity == POLARITY_LIGHT) {
+            run("Invert");
+        }
+        if (appearsOppositePolarity(inputPolarity)) {
+            polarityWarnings = polarityWarnings + imageLabels[i] + "\n";
+        }
+        close();
+    }
+    setBatchMode(false);
+
+    if (problems != "") {
+        exit("Some test images cannot be used:\n\n" + problems + "\nPlease choose different test images and start the Signal Refinement Workflow again.");
+    }
+
+    if (polarityWarnings != "") {
+        warnChoiceContinue = "Continue with the selected polarity";
+        warnChoiceStop = "Stop so I can change the polarity setting";
+        Dialog.create("Check image polarity");
+        msg = "You selected: " + inputPolarity + ".\n\n";
+        msg = msg + "After TINA's polarity step, the background of these test images\n";
+        msg = msg + "still appears light (most common pixel value above mid-grey):\n\n";
+        msg = msg + polarityWarnings + "\n";
+        msg = msg + "This often means the original image polarity setting does not match\n";
+        msg = msg + "these images. Background correction assumes a dark background, so a\n";
+        msg = msg + "mismatch can remove real signal.\n\n";
+        msg = msg + "If you are sure the setting is right (for example, very dense signal),\n";
+        msg = msg + "you can continue. This check never changes your images.";
+        Dialog.addMessage(msg);
+        Dialog.addChoice("What would you like to do?", newArray(warnChoiceStop, warnChoiceContinue), warnChoiceStop);
+        Dialog.show();
+        if (Dialog.getChoice() == warnChoiceStop) {
+            exit("Signal refinement stopped so the original image polarity can be changed.\nNo files were written.");
+        }
+        for (i = 0; i < n; i++) {
+            if (indexOf("\n" + polarityWarnings, "\n" + imageLabels[i] + "\n") != -1) {
+                info[i] = info[i] + "; polarity check warning (user chose to continue)";
+            }
+        }
+    }
+
+    return info;
+}
+
+function chooseSignalRefinementFolder() {
+    // Asks for the output location and warns if the Signal refinement folder
+    // already contains TIFF files that could be overwritten.
+    while (true) {
+        outputBase = getDirectory("Choose or create a folder to save signal refinement outputs");
+        if (outputBase == "") {
+            exit("No output location selected.");
+        }
+
+        optDir = outputBase + "Signal refinement" + File.separator;
+        existingTiffs = countTiffFiles(optDir);
+
+        if (existingTiffs == 0) {
+            File.makeDirectory(optDir);
+            return optDir;
+        }
+
+        choiceUse = "Use this folder (files with identical names will be overwritten)";
+        choiceOther = "Choose a different folder";
+        choiceCancel = "Cancel";
+        Dialog.create("Existing signal refinement files");
+        Dialog.addMessage("The folder\n" + optDir + "\nalready contains " + existingTiffs + " TIFF file(s) from a previous session.\n\nIf you test the same settings on images with the same names, those files will be replaced.\nPrevious logs are never overwritten (each log filename includes the date and time).");
+        Dialog.addChoice("What would you like to do?", newArray(choiceOther, choiceUse, choiceCancel), choiceOther);
+        Dialog.show();
+        choice = Dialog.getChoice();
+
+        if (choice == choiceUse) {
+            return optDir;
+        }
+        if (choice == choiceCancel) {
+            exit("Signal refinement cancelled. No files were written.");
+        }
+    }
+}
+
 // ============================================================================
 // WORKFLOW 2: SIGNAL STANDARDISATION
 // ============================================================================
@@ -432,116 +554,251 @@ function runSignalStandardisationWorkflow() {
         exit("No input folder selected.");
     }
 
-    outputDir = getDirectory("Choose output folder for standardised TIFF images");
-    if (outputDir == "") {
-        exit("No output folder selected.");
+    // The output folder must be different from the input folder so original
+    // images can never be overwritten.
+    outputDir = "";
+    while (outputDir == "") {
+        outputDir = getDirectory("Choose output folder for standardised TIFF images (must differ from the input folder)");
+        if (outputDir == "") {
+            exit("No output folder selected.");
+        }
+        if (isSameFolder(inputDir, outputDir)) {
+            showMessage("Choose a different output folder", "The output folder is the same as the input folder:\n" + inputDir + "\n\nTo protect your original images, TINA requires a separate output folder.\nPlease create or choose a different folder.");
+            outputDir = "";
+        }
     }
 
-    Dialog.create("Signal Standardisation Workflow");
-    Dialog.addMessage("Apply selected background correction settings across a full image set using a standardised preprocessing workflow.");
-    Dialog.addString("Experimental group or image set name", "Group_A");
-    Dialog.addString("Output filename suffix", "_standardised");
-    Dialog.addChoice("Original image polarity", newArray("Dark background with bright signal", "Light background with dark signal"), "Dark background with bright signal");
-    Dialog.addChoice("Output image polarity", newArray("Dark background with bright signal", "Light background with dark signal"), "Dark background with bright signal");
-    Dialog.addNumber("Rolling ball radius", 50);
-    Dialog.addCheckbox("Light background", false);
-    Dialog.addCheckbox("Sliding paraboloid", true);
-    Dialog.addCheckbox("Disable smoothing", false);
-    Dialog.addCheckbox("Apply median filter to reduce noise after background correction", true);
-    Dialog.show();
+    validSettings = 0;
+    groupName = "Group_A";
+    extension = "_standardised";
+    inputPolarity = POLARITY_DARK;
+    outputPolarity = POLARITY_DARK;
+    rbr = 50;
+    slidingParaboloid = 1;
+    disableSmoothing = 0;
+    applyMedian = 1;
 
-    groupName = Dialog.getString();
-    extension = Dialog.getString();
-    inputPolarity = Dialog.getChoice();
-    outputPolarity = Dialog.getChoice();
-    rbr = Dialog.getNumber();
-    lightBackground = Dialog.getCheckbox();
-    slidingParaboloid = Dialog.getCheckbox();
-    disableSmoothing = Dialog.getCheckbox();
-    applyMedian = Dialog.getCheckbox();
+    while (validSettings == 0) {
+        Dialog.create("Signal Standardisation Workflow");
+        Dialog.addMessage("Apply selected background correction settings across a full image set using a standardised preprocessing workflow.\nUse the settings recorded in your signal refinement log.");
+        Dialog.addString("Experimental group or image set name", groupName);
+        Dialog.addString("Output filename suffix", extension);
+        Dialog.addChoice("Original image polarity", newArray(POLARITY_DARK, POLARITY_LIGHT), inputPolarity);
+        Dialog.addMessage(getPolarityGuidanceText());
+        Dialog.addChoice("Output image polarity", newArray(POLARITY_DARK, POLARITY_LIGHT), outputPolarity);
+        Dialog.addMessage(getOutputPolarityGuidanceText());
+        Dialog.addNumber("Rolling ball radius (pixels)", rbr);
+        Dialog.addCheckbox("Sliding paraboloid", slidingParaboloid);
+        Dialog.addCheckbox("Disable smoothing", disableSmoothing);
+        Dialog.addCheckbox("Apply median filter to reduce noise after background correction", applyMedian);
+        Dialog.addMessage(getLightBackgroundNoteText());
+        Dialog.show();
 
-    startMs = getTime();
-    startDateTime = getTimestampString();
+        groupName = Dialog.getString();
+        extension = Dialog.getString();
+        inputPolarity = Dialog.getChoice();
+        outputPolarity = Dialog.getChoice();
+        rbr = Dialog.getNumber();
+        slidingParaboloid = Dialog.getCheckbox();
+        disableSmoothing = Dialog.getCheckbox();
+        applyMedian = Dialog.getCheckbox();
 
+        if (isValidRBR(rbr)) {
+            validSettings = 1;
+        } else {
+            showMessage("Invalid rolling ball radius", "The rolling ball radius must be a number greater than 0.\n\nPlease enter the settings again.");
+            rbr = 50;
+        }
+    }
+
+    // Build the list of files to process. Hidden files (names starting with
+    // ".", e.g. macOS "._image.tif" resource files) are skipped and logged.
     list = getFileList(inputDir);
-    processedCount = 0;
-    failedCount = 0;
-    failedFiles = "";
-
-    setBatchMode(true);
+    candidates = newArray(0);
+    hiddenSkipped = newArray(0);
 
     for (i = 0; i < list.length; i++) {
         filename = list[i];
         lower = toLowerCase(filename);
-
         if (endsWith(lower, ".tif") || endsWith(lower, ".tiff")) {
-            fullPath = inputDir + filename;
-
-            processOneSignalStandardisationImage(
-                fullPath,
-                outputDir,
-                extension,
-                rbr,
-                lightBackground,
-                slidingParaboloid,
-                disableSmoothing,
-                inputPolarity,
-                applyMedian,
-                outputPolarity
-            );
-
-            processedCount = processedCount + 1;
+            if (startsWith(filename, ".")) {
+                hiddenSkipped = Array.concat(hiddenSkipped, filename);
+            } else {
+                candidates = Array.concat(candidates, filename);
+            }
         }
     }
 
-    setBatchMode(false);
+    if (candidates.length == 0) {
+        exit("No TIFF images (.tif or .tiff) were found in:\n" + inputDir + "\n\nNo files were written.");
+    }
 
-    endMs = getTime();
-    endDateTime = getTimestampString();
-    elapsedSeconds = (endMs - startMs) / 1000;
+    // Warn before overwriting outputs from an earlier run.
+    existingOutputs = 0;
+    for (i = 0; i < candidates.length; i++) {
+        if (File.exists(getStandardisedOutputPath(outputDir, candidates[i], extension))) {
+            existingOutputs = existingOutputs + 1;
+        }
+    }
 
-    logPath = outputDir + safeFilename(groupName) + "_signal_standardisation_log.txt";
+    skipExisting = 0;
+    if (existingOutputs > 0) {
+        choiceSkip = "Skip images that already have an output file";
+        choiceOverwrite = "Overwrite existing output files";
+        choiceCancel = "Cancel";
+        Dialog.create("Existing output files");
+        Dialog.addMessage(existingOutputs + " of " + candidates.length + " output file(s) already exist in:\n" + outputDir + "\n\nPrevious logs are never overwritten (each log filename includes the date and time).");
+        Dialog.addChoice("What would you like to do?", newArray(choiceSkip, choiceOverwrite, choiceCancel), choiceSkip);
+        Dialog.show();
+        existingChoice = Dialog.getChoice();
+        if (existingChoice == choiceCancel) {
+            exit("Signal standardisation cancelled. No files were written.");
+        }
+        if (existingChoice == choiceSkip) {
+            skipExisting = 1;
+        }
+    }
 
-    writeSignalStandardisationLog(
+    startMs = getTime();
+    startDateTime = getTimestampString();
+
+    logPath = outputDir + safeFilename(groupName) + "_signal_standardisation_log_" + getFilenameTimestamp() + ".txt";
+
+    // The log header is written before processing starts and each image's
+    // outcome is appended as it finishes, so a partial record exists even if
+    // the run is interrupted.
+    writeSignalStandardisationLogHeader(
         logPath,
         groupName,
         startDateTime,
-        endDateTime,
-        elapsedSeconds,
         inputDir,
         outputDir,
         extension,
         inputPolarity,
         outputPolarity,
         rbr,
-        lightBackground,
         slidingParaboloid,
         disableSmoothing,
         applyMedian,
+        candidates.length,
+        hiddenSkipped
+    );
+
+    processedCount = 0;
+    failedCount = 0;
+    skippedCount = 0;
+    polarityWarningCount = 0;
+    failedFiles = "";
+
+    setBatchMode(true);
+
+    for (i = 0; i < candidates.length; i++) {
+        filename = candidates[i];
+        fullPath = inputDir + filename;
+        outputPath = getStandardisedOutputPath(outputDir, filename, extension);
+        showProgress(i, candidates.length);
+        showStatus("TINA: standardising " + (i + 1) + " of " + candidates.length + ": " + filename);
+
+        if (skipExisting == 1 && File.exists(outputPath)) {
+            skippedCount = skippedCount + 1;
+            File.append(filename + " | SKIPPED | output file already exists", logPath);
+            continue;
+        }
+
+        result = processOneSignalStandardisationImage(
+            fullPath,
+            outputPath,
+            rbr,
+            slidingParaboloid,
+            disableSmoothing,
+            inputPolarity,
+            applyMedian,
+            outputPolarity
+        );
+
+        File.append(filename + " | " + result, logPath);
+
+        if (startsWith(result, "OK")) {
+            processedCount = processedCount + 1;
+            if (indexOf(result, "POLARITY WARNING") != -1) {
+                polarityWarningCount = polarityWarningCount + 1;
+            }
+        } else {
+            failedCount = failedCount + 1;
+            failedFiles = failedFiles + filename + "\n";
+        }
+    }
+
+    showProgress(1);
+    setBatchMode(false);
+
+    endMs = getTime();
+    endDateTime = getTimestampString();
+    elapsedSeconds = (endMs - startMs) / 1000;
+
+    writeSignalStandardisationLogFooter(
+        logPath,
+        endDateTime,
+        elapsedSeconds,
+        candidates.length,
         processedCount,
         failedCount,
+        skippedCount,
+        polarityWarningCount,
+        hiddenSkipped.length,
         failedFiles
     );
 
-    showMessage("Signal Standardisation Complete", "Signal standardisation completed.\n\nImages processed: " + processedCount + "\nFailed: " + failedCount + "\n\nLog saved to:\n" + logPath);
+    summary = "Signal standardisation completed.\n\n";
+    summary = summary + "TIFF images found: " + candidates.length + "\n";
+    summary = summary + "Images processed: " + processedCount + "\n";
+    summary = summary + "Images failed or not supported: " + failedCount + "\n";
+    summary = summary + "Images skipped (existing output): " + skippedCount + "\n";
+    if (hiddenSkipped.length > 0) {
+        summary = summary + "Hidden system files ignored: " + hiddenSkipped.length + "\n";
+    }
+    if (failedCount > 0) {
+        summary = summary + "\nFailed images:\n" + failedFiles;
+    }
+    if (polarityWarningCount > 0) {
+        summary = summary + "\n" + polarityWarningCount + " processed image(s) had a polarity warning. Their background still appeared light\nafter TINA's polarity step, which may mean the original polarity setting does not match them.\nThey are listed in the log; please check them before analysis.\n";
+    }
+    summary = summary + "\nLog saved to:\n" + logPath;
+    showMessage("Signal Standardisation Complete", summary);
 }
 
-function processOneSignalStandardisationImage(path, outputDir, extension, rbr, lightBackground, slidingParaboloid, disableSmoothing, inputPolarity, applyMedian, outputPolarity) {
-    open(path);
+function processOneSignalStandardisationImage(path, outputPath, rbr, slidingParaboloid, disableSmoothing, inputPolarity, applyMedian, outputPolarity) {
+    // Returns a one-line outcome for the log, beginning with OK, FAILED or
+    // NOT SUPPORTED. Images that cannot be processed are recorded rather than
+    // stopping the batch.
+    if (!tryOpenImage(path)) {
+        return "FAILED | could not be opened as an image";
+    }
 
-    title = getTitle();
-    baseName = stripExtension(title);
-    baseName = safeFilename(baseName);
+    description = describeOpenImage();
+
+    if (!isSinglePlane()) {
+        planes = describePlanes();
+        close();
+        return "NOT SUPPORTED | " + description + " | " + planes + "; TINA currently supports single-plane images only";
+    }
 
     getPixelSize(originalUnit, originalPixelWidth, originalPixelHeight, originalVoxelDepth);
 
     run("8-bit");
 
-    if (inputPolarity == "Light background with dark signal") {
+    if (inputPolarity == POLARITY_LIGHT) {
         run("Invert");
     }
 
-    applyBackgroundCorrection(rbr, lightBackground, slidingParaboloid, disableSmoothing);
+    // Polarity check: after the step above, the image should have a dark
+    // background. This only records a warning; it never changes pixels.
+    polarityNote = "";
+    if (appearsOppositePolarity(inputPolarity)) {
+        polarityNote = " | POLARITY WARNING: background still appears light after polarity step";
+    }
+
+    applyBackgroundCorrection(rbr, slidingParaboloid, disableSmoothing);
 
     if (applyMedian == 1) {
         run("Median...", "radius=1");
@@ -549,30 +806,170 @@ function processOneSignalStandardisationImage(path, outputDir, extension, rbr, l
 
     run("Grays");
 
-    getStatistics(area, mean, min, max, std);
-
-    if (outputPolarity == "Dark background with bright signal") {
-        if (mean > 127) {
-            run("Invert");
-        }
-    }
-
-    if (outputPolarity == "Light background with dark signal") {
-        if (mean < 127) {
-            run("Invert");
-        }
+    // At this point every image has a dark background (TINA inverts
+    // light-background input before correction). Output polarity is applied
+    // deterministically from that known state, so every image in the batch is
+    // treated identically.
+    outputInverted = "No";
+    if (outputPolarity == POLARITY_LIGHT) {
+        run("Invert");
+        outputInverted = "Yes";
     }
 
     applyCalibration(originalPixelWidth, originalPixelHeight, originalVoxelDepth, originalUnit);
 
-    saveAs("Tiff", outputDir + baseName + extension + ".tif");
+    saveAs("Tiff", outputPath);
     close();
+
+    if (!File.exists(outputPath)) {
+        return "FAILED | " + description + " | output file was not written";
+    }
+
+    return "OK | " + description + " | output inverted: " + outputInverted + polarityNote;
+}
+
+function getStandardisedOutputPath(outputDir, filename, extension) {
+    return outputDir + safeFilename(stripExtension(filename)) + extension + ".tif";
 }
 
 // ============================================================================
 // SHARED FUNCTIONS
 // ============================================================================
 
+function getPolarityGuidanceText() {
+    text = "Polarity guide: choose 'Dark background with bright signal' for most fluorescence images.\n";
+    text = text + "Choose 'Light background with dark signal' for brightfield, DAB or H&E style images.\n";
+    text = text + "Light-background images are inverted first, so every image has a dark background before correction.";
+    return text;
+}
+
+function getOutputPolarityGuidanceText() {
+    text = "Output polarity: the polarity your saved images should have. Choose 'Dark background with bright signal'\n";
+    text = text + "unless your downstream analysis needs light-background images.";
+    return text;
+}
+
+function getLightBackgroundNoteText() {
+    text = "Note: there is no separate 'Light background' option. TINA handles light-background images\n";
+    text = text + "through the original image polarity setting above, so correction always runs on a dark background.";
+    return text;
+}
+
+function tryOpenImage(path) {
+    // Opens an image without stopping the macro if the file cannot be read.
+    // ImageJ's redirectErrorMessages() sends the next error to the Log window
+    // instead of aborting. Returns true if a new image was opened.
+    before = nImages;
+    call("ij.IJ.redirectErrorMessages");
+    open(path);
+    if (nImages > before) {
+        return true;
+    }
+    return false;
+}
+
+function isSinglePlane() {
+    getDimensions(width, height, channels, slices, frames);
+    if (nSlices == 1 && channels == 1 && slices == 1 && frames == 1) {
+        return true;
+    }
+    return false;
+}
+
+function describePlanes() {
+    getDimensions(width, height, channels, slices, frames);
+    return "multi-plane image (channels=" + channels + ", slices=" + slices + ", frames=" + frames + ")";
+}
+
+function describeOpenImage() {
+    getDimensions(width, height, channels, slices, frames);
+    typeText = "" + bitDepth() + "-bit";
+    if (bitDepth() == 24) {
+        typeText = "RGB";
+    }
+    return typeText + ", " + width + "x" + height + " px";
+}
+
+function appearsOppositePolarity(inputPolarity) {
+    // Called on the active 8-bit image after TINA's polarity step, when the
+    // image is expected to have a dark background. The most common pixel
+    // value (mode) is used as a proxy for the background level.
+    return (getValue("Mode") > 127);
+}
+
+function isValidRBR(value) {
+    if (isNaN(value)) {
+        return false;
+    }
+    if (value <= 0) {
+        return false;
+    }
+    return true;
+}
+
+function isSameFolder(a, b) {
+    a = normaliseFolderPath(a);
+    b = normaliseFolderPath(b);
+    return (toLowerCase(a) == toLowerCase(b));
+}
+
+function normaliseFolderPath(p) {
+    p = replace(p, "\\", "/");
+    if (!endsWith(p, "/")) {
+        p = p + "/";
+    }
+    return p;
+}
+
+function countTiffFiles(dir) {
+    if (!File.isDirectory(dir)) {
+        return 0;
+    }
+    files = getFileList(dir);
+    count = 0;
+    for (i = 0; i < files.length; i++) {
+        lower = toLowerCase(files[i]);
+        if (endsWith(lower, ".tif") || endsWith(lower, ".tiff")) {
+            count = count + 1;
+        }
+    }
+    return count;
+}
+
+function makeUniqueImageLabels(paths) {
+    n = paths.length;
+    labels = newArray(n);
+    for (i = 0; i < n; i++) {
+        base = getBaseNameFromPath(paths[i]);
+        label = base;
+        suffix = 2;
+        unique = false;
+        while (!unique) {
+            unique = true;
+            for (j = 0; j < i; j++) {
+                if (toLowerCase(labels[j]) == toLowerCase(label)) {
+                    unique = false;
+                }
+            }
+            if (!unique) {
+                label = base + "_" + suffix;
+                suffix = suffix + 1;
+            }
+        }
+        labels[i] = label;
+    }
+    return labels;
+}
+
+function getEnvironmentLogText() {
+    text = "Software environment\n";
+    text = text + "--------------------\n";
+    text = text + "ImageJ version: " + getVersion() + "\n";
+    text = text + "Java version: " + getInfo("java.version") + "\n";
+    text = text + "Operating system: " + getInfo("os.name") + " " + getInfo("os.version") + "\n";
+    text = text + "8-bit conversion 'Scale when converting' (Edit > Options > Conversions): " + call("ij.process.ImageConverter.getDoScaling") + "\n\n";
+    return text;
+}
 
 function positionSynchronizeWindows() {
     script = "var WM=Packages.ij.WindowManager;";
@@ -616,12 +1013,10 @@ function closeSynchronizeWindowsSafely() {
     }
 }
 
-function applyBackgroundCorrection(rbr, lightBackground, slidingParaboloid, disableSmoothing) {
+function applyBackgroundCorrection(rbr, slidingParaboloid, disableSmoothing) {
+    // TINA converts every image to dark background before this step, so the
+    // Subtract Background "light" option is never used.
     options = "rolling=" + rbr;
-
-    if (lightBackground == 1) {
-        options = options + " light";
-    }
 
     if (slidingParaboloid == 1) {
         options = options + " sliding";
@@ -659,73 +1054,79 @@ function applyLUT(lutName) {
     }
 }
 
-function writeSignalRefinementLog(logPath, groupName, inputPolarity, finalRBR, finalLightBackground, finalSlidingParaboloid, finalDisableSmoothing, finalApplyMedian, numTestImages, roundCount, outputBase, optDir, testedSettingsLog, testedImageAssessmentLog) {
+function writeSignalRefinementLogHeader(logPath, groupName, runTimestamp, inputPolarity, previewLUT, numTestImages, outputBase, optDir, imagePaths, imageLabels, imageInfo) {
     text = "TINA Signal Refinement Log\n";
     text = text + "==========================\n\n";
     text = text + "Software name: TINA\n";
     text = text + "Description: A workflow for microscopy image optimisation and batch preprocessing prior to quantitative analysis.\n";
-    text = text + "Version: 1.0.1\n";
+    text = text + "Version: " + TINA_VERSION + "\n";
     text = text + "Experimental group or image set name: " + groupName + "\n";
-    text = text + "Date/time: " + getTimestampString() + "\n";
+    text = text + "Start date/time: " + runTimestamp + "\n";
     text = text + "Original image polarity: " + inputPolarity + "\n";
+    text = text + "Preview LUT: " + previewLUT + "\n";
     text = text + "Calibration metadata: Pixel width, pixel height, voxel depth, and unit were preserved from the original image where available.\n";
-    text = text + "Synchronisation note: click Synchronize All if the sync panel opens.\n";
-    text = text + "Number of test images used: " + numTestImages + "\n";
-    text = text + "Number of signal refinement rounds tested: " + roundCount + "\n";
     text = text + "Output base folder: " + outputBase + "\n";
     text = text + "Signal refinement folder: " + optDir + "\n\n";
 
-    text = text + "Selected background correction settings\n";
-    text = text + "---------------------------------------\n";
-    text = text + "Selected rolling ball radius: " + finalRBR + "\n";
-    text = text + "Light background: " + yesNo(finalLightBackground) + "\n";
-    text = text + "Sliding paraboloid: " + yesNo(finalSlidingParaboloid) + "\n";
-    text = text + "Disable smoothing: " + yesNo(finalDisableSmoothing) + "\n";
-    text = text + "Median filter for noise reduction after background correction: " + yesNo(finalApplyMedian) + "\n\n";
+    text = text + getEnvironmentLogText();
 
-    text = text + "All tested background correction settings\n";
-    text = text + "-----------------------------------------\n";
-    text = text + testedSettingsLog + "\n";
-
-    text = text + "Per-image signal refinement assessment log\n";
-    text = text + "------------------------------------------\n";
-    text = text + testedImageAssessmentLog + "\n";
-
-    text = text + "Assessment guide\n";
-    text = text + "----------------\n";
-    text = text + "RBR too low: over-corrected background means the rolling ball radius was too low and may have removed too much background or biological signal.\n";
-    text = text + "Suitable background correction means the background correction setting was appropriate for the image.\n";
-    text = text + "RBR too high: under-corrected background means the rolling ball radius was too high and may have left residual background or noise.\n";
-    text = text + "Median filtering was included as an optional noise reduction step after background correction.\n\n";
+    text = text + "Test images\n";
+    text = text + "-----------\n";
+    text = text + "Number of test images used: " + numTestImages + "\n";
+    for (i = 0; i < imagePaths.length; i++) {
+        text = text + (i + 1) + ". " + imageLabels[i] + " | " + imageInfo[i] + " | " + imagePaths[i] + "\n";
+    }
+    text = text + "\n";
 
     text = text + "Processing workflow used for preview images\n";
     text = text + "-------------------------------------------\n";
     text = text + "1. Open manually selected TIFF image.\n";
     text = text + "2. Record original image calibration metadata.\n";
-    text = text + "3. Convert to 8-bit.\n";
-    text = text + "4. Invert first if user specified light background with dark signal.\n";
-    text = text + "5. Apply ImageJ/FIJI background correction using the Subtract Background command.\n";
+    text = text + "3. Convert to 8-bit (Image > Type > 8-bit).\n";
+    text = text + "4. Invert if the original image polarity is light background with dark signal.\n";
+    text = text + "5. Apply ImageJ/FIJI Subtract Background (rolling ball radius and options as listed; the 'light background' option is not used).\n";
     text = text + "6. Apply median filter radius 1 for noise reduction if selected.\n";
     text = text + "7. Reapply original calibration metadata.\n";
     text = text + "8. Save processed preview TIFF.\n";
     text = text + "9. Duplicate processed image.\n";
-    text = text + "10. Convert duplicate to binary using Make Binary.\n";
+    text = text + "10. Convert duplicate to binary using Make Binary (ImageJ default thresholding; Black background option off).\n";
     text = text + "11. Reapply original calibration metadata.\n";
-    text = text + "12. Save binary preview TIFF.\n";
+    text = text + "12. Save binary preview TIFF.\n\n";
+
+    text = text + "Assessment guide\n";
+    text = text + "----------------\n";
+    text = text + "RBR too low: over-corrected background means the rolling ball radius was too low and may have removed too much background or biological signal.\n";
+    text = text + "Suitable background correction means the background correction setting was appropriate for the image.\n";
+    text = text + "RBR too high: under-corrected background means the rolling ball radius was too high and may have left residual background or noise.\n\n";
+
+    text = text + "Tested settings and per-image assessments\n";
+    text = text + "-----------------------------------------\n";
 
     File.saveString(text, logPath);
 }
 
-function writeSignalStandardisationLog(logPath, groupName, startDateTime, endDateTime, elapsedSeconds, inputDir, outputDir, extension, inputPolarity, outputPolarity, rbr, lightBackground, slidingParaboloid, disableSmoothing, applyMedian, processedCount, failedCount, failedFiles) {
+function writeSignalRefinementLogFooter(logPath, finalRBR, finalSlidingParaboloid, finalDisableSmoothing, finalApplyMedian, roundCount) {
+    text = "\nSelected background correction settings\n";
+    text = text + "---------------------------------------\n";
+    text = text + "Number of signal refinement rounds tested: " + roundCount + "\n";
+    text = text + "Selected rolling ball radius: " + finalRBR + "\n";
+    text = text + "Sliding paraboloid: " + yesNo(finalSlidingParaboloid) + "\n";
+    text = text + "Disable smoothing: " + yesNo(finalDisableSmoothing) + "\n";
+    text = text + "Median filter for noise reduction after background correction: " + yesNo(finalApplyMedian) + "\n";
+    text = text + "End date/time: " + getTimestampString() + "\n";
+    text = text + "Completion status: Completed. Final settings recorded.\n";
+
+    File.append(text, logPath);
+}
+
+function writeSignalStandardisationLogHeader(logPath, groupName, startDateTime, inputDir, outputDir, extension, inputPolarity, outputPolarity, rbr, slidingParaboloid, disableSmoothing, applyMedian, candidateCount, hiddenSkipped) {
     text = "TINA Signal Standardisation Log\n";
     text = text + "===============================\n\n";
     text = text + "Software name: TINA\n";
     text = text + "Description: A workflow for microscopy image optimisation and batch preprocessing prior to quantitative analysis.\n";
-    text = text + "Version: 1.0.1\n";
+    text = text + "Version: " + TINA_VERSION + "\n";
     text = text + "Experimental group or image set name: " + groupName + "\n";
-    text = text + "Start date/time: " + startDateTime + "\n";
-    text = text + "End date/time: " + endDateTime + "\n";
-    text = text + "Total time to complete: " + elapsedSeconds + " seconds\n\n";
+    text = text + "Start date/time: " + startDateTime + "\n\n";
 
     text = text + "Input folder: " + inputDir + "\n";
     text = text + "Output folder: " + outputDir + "\n";
@@ -734,67 +1135,80 @@ function writeSignalStandardisationLog(logPath, groupName, startDateTime, endDat
     text = text + "Original image polarity: " + inputPolarity + "\n";
     text = text + "Output image polarity: " + outputPolarity + "\n";
     text = text + "Rolling ball radius: " + rbr + "\n";
-    text = text + "Light background: " + yesNo(lightBackground) + "\n";
     text = text + "Sliding paraboloid: " + yesNo(slidingParaboloid) + "\n";
     text = text + "Disable smoothing: " + yesNo(disableSmoothing) + "\n";
     text = text + "Median filter for noise reduction after background correction: " + yesNo(applyMedian) + "\n";
     text = text + "Calibration metadata: Pixel width, pixel height, voxel depth, and unit were preserved from the original image where available.\n\n";
 
+    text = text + getEnvironmentLogText();
+
     text = text + "Processing workflow used for signal standardisation\n";
     text = text + "--------------------------------------------------\n";
     text = text + "1. Open TIFF image.\n";
     text = text + "2. Record original image calibration metadata.\n";
-    text = text + "3. Convert to 8-bit.\n";
-    text = text + "4. Invert first if user specified light background with dark signal.\n";
-    text = text + "5. Apply ImageJ/FIJI background correction using the Subtract Background command.\n";
+    text = text + "3. Convert to 8-bit (Image > Type > 8-bit).\n";
+    text = text + "4. Invert if the original image polarity is light background with dark signal.\n";
+    text = text + "5. Apply ImageJ/FIJI Subtract Background (rolling ball radius and options as listed; the 'light background' option is not used).\n";
     text = text + "6. Apply median filter radius 1 for noise reduction if selected.\n";
     text = text + "7. Convert image display to Grays LUT.\n";
-    text = text + "8. Enforce selected output image polarity.\n";
+    text = text + "8. Invert if the output image polarity is light background with dark signal (every image has a dark background at this point).\n";
     text = text + "9. Reapply original calibration metadata.\n";
-    text = text + "10. Save standardised TIFF image.\n\n";
+    text = text + "10. Save standardised TIFF image.\n";
+    text = text + "Multi-plane images (stacks, multichannel, time series) are not processed and are listed as NOT SUPPORTED.\n";
+    text = text + "A POLARITY WARNING means the image's most common pixel value was above 127 after step 4; it is a flag for checking only and does not change processing.\n\n";
 
+    text = text + "TIFF images found: " + candidateCount + "\n";
+    if (hiddenSkipped.length > 0) {
+        text = text + "Hidden system files ignored (names starting with '.'):\n";
+        for (i = 0; i < hiddenSkipped.length; i++) {
+            text = text + "    " + hiddenSkipped[i] + "\n";
+        }
+    }
+    text = text + "\n";
+
+    text = text + "Per-image results (filename | outcome | image type | details)\n";
+    text = text + "-------------------------------------------------------------\n";
+
+    File.saveString(text, logPath);
+}
+
+function writeSignalStandardisationLogFooter(logPath, endDateTime, elapsedSeconds, candidateCount, processedCount, failedCount, skippedCount, polarityWarningCount, hiddenCount, failedFiles) {
+    text = "\nSummary\n";
+    text = text + "-------\n";
+    text = text + "End date/time: " + endDateTime + "\n";
+    text = text + "Total time to complete: " + elapsedSeconds + " seconds\n";
+    text = text + "TIFF images found: " + candidateCount + "\n";
     text = text + "Number of images processed: " + processedCount + "\n";
-    text = text + "Number of images failed: " + failedCount + "\n";
+    text = text + "Number of images failed or not supported: " + failedCount + "\n";
+    text = text + "Number of images skipped (existing output): " + skippedCount + "\n";
+    text = text + "Number of processed images with a polarity warning: " + polarityWarningCount + "\n";
+    text = text + "Number of hidden system files ignored: " + hiddenCount + "\n";
 
     if (failedCount == 0) {
         text = text + "Completion status: Completed successfully.\n";
     } else {
         text = text + "Completion status: Completed with errors.\n";
-        text = text + "Failed filenames:\n" + failedFiles + "\n";
+        text = text + "Failed or unsupported filenames:\n" + failedFiles;
     }
 
-    File.saveString(text, logPath);
+    File.append(text, logPath);
 }
 
 function getTimestampString() {
     getDateAndTime(year, month, dayOfWeek, dayOfMonth, hour, minute, second, msec);
+    return "" + year + "-" + pad2(month + 1) + "-" + pad2(dayOfMonth) + " " + pad2(hour) + ":" + pad2(minute) + ":" + pad2(second);
+}
 
-    month = month + 1;
+function getFilenameTimestamp() {
+    getDateAndTime(year, month, dayOfWeek, dayOfMonth, hour, minute, second, msec);
+    return "" + year + pad2(month + 1) + pad2(dayOfMonth) + "-" + pad2(hour) + pad2(minute) + pad2(second);
+}
 
-    monthText = "" + month;
-    dayText = "" + dayOfMonth;
-    hourText = "" + hour;
-    minuteText = "" + minute;
-    secondText = "" + second;
-
-    if (month < 10) {
-        monthText = "0" + month;
+function pad2(n) {
+    if (n < 10) {
+        return "0" + n;
     }
-    if (dayOfMonth < 10) {
-        dayText = "0" + dayOfMonth;
-    }
-    if (hour < 10) {
-        hourText = "0" + hour;
-    }
-    if (minute < 10) {
-        minuteText = "0" + minute;
-    }
-    if (second < 10) {
-        secondText = "0" + second;
-    }
-
-    timestampText = "" + year + "-" + monthText + "-" + dayText + " " + hourText + ":" + minuteText + ":" + secondText;
-    return timestampText;
+    return "" + n;
 }
 
 function getBaseNameFromPath(path) {
@@ -830,6 +1244,7 @@ function stripExtension(filename) {
 function safeFilename(text) {
     text = replace(text, " ", "_");
     text = replace(text, "/", "_");
+    text = replace(text, "\\", "_");
     text = replace(text, ":", "_");
     text = replace(text, "*", "_");
     text = replace(text, "?", "_");
