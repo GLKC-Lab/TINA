@@ -323,7 +323,10 @@ function createRefinementPreviews(path, imageLabel, optDir, settingsLabel, rbr, 
     selectImage(processedID);
 
     binaryTitle = settingsLabel + "_" + imageLabel + "_binary";
-    run("Duplicate...", "title=[" + binaryTitle + "]");
+    // Duplicate under a temporary title, then rename: original file names may
+    // contain characters such as [ ] that ImageJ option strings cannot hold.
+    run("Duplicate...", "title=TINA_binary_temp");
+    rename(binaryTitle);
     binaryID = getImageID();
 
     selectImage(binaryID);
@@ -914,7 +917,8 @@ function buildSettingsLabel(rbr, slidingParaboloid, disableSmoothing, applyMedia
 }
 
 function getStandardisedOutputPath(outputDir, filename, extension) {
-    return outputDir + safeFilename(stripExtension(filename)) + extension + ".tif";
+    // Keeps the original file name and adds the TINA suffix.
+    return outputDir + stripExtension(filename) + extension + ".tif";
 }
 
 // ============================================================================
@@ -1509,8 +1513,9 @@ function getBaseNameFromPath(path) {
         filename = substring(path, slash + 1);
     }
 
+    // Original name without its extension (kept as-is so outputs can be
+    // matched back to their source files).
     filename = stripExtension(filename);
-    filename = safeFilename(filename);
 
     return filename;
 }

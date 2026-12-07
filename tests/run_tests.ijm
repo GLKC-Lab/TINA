@@ -186,6 +186,22 @@ if (File.exists(processedPath) && File.exists(binaryPath)) {
 }
 
 // ---------------------------------------------------------------------------
+// 6. Original file names are kept
+// ---------------------------------------------------------------------------
+section("6. Original file names kept");
+inNames = work + "in_names/";
+File.makeDirectory(inNames);
+oddName = "GFAP Hippocampus_1 (STITCHED) [x]";
+makeDark8(inNames + oddName + ".tif");
+outN = work + "out_names/";
+runTina("mode=standardise input=[" + inNames + "] output=[" + outN + "] group=TestN suffix=_standardised rbr=" + RBR + " sliding=true disable=false median=true");
+check("output keeps original name plus suffix", File.exists(outN + oddName + "_standardised.tif"));
+compareToManual("odd-name output equals manual steps", outN + oddName + "_standardised.tif", inNames + oddName + ".tif", true, false, true, false, true, false);
+outNP = work + "out_names_preview/";
+runTina("mode=preview input=[" + inNames + "] output=[" + outNP + "] rbr=" + RBR + " sliding=true disable=false median=true");
+check("preview keeps original name", File.exists(outNP + "Signal refinement/RBR-" + RBR + "_settings-SlidingParaboloid_MedianFilterNoiseReduction-Yes_" + oddName + "_binary.tif"));
+
+// ---------------------------------------------------------------------------
 // Results
 // ---------------------------------------------------------------------------
 note("");

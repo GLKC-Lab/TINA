@@ -27,6 +27,7 @@ All notable changes to TINA will be documented in this file.
 
 ### Changed
 
+- Output files keep the original file name plus the TINA suffix (previously spaces, brackets and some other characters were replaced with `_`).
 - The final settings dialog in Signal Refinement is prefilled with the last tested round.
 - The final settings dialog no longer asks for the group name again.
 
