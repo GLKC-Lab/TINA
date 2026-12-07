@@ -85,14 +85,16 @@ if (logsA.length > 0) {
     logA = File.openAsString(outA + logsA[0]);
     checkContains("log records corrupt file as FAILED", logA, "corrupt.tif | FAILED");
     checkContains("log records stack as NOT SUPPORTED", logA, "stack.tif | NOT SUPPORTED");
-    checkContains("log lists hidden file", logA, "._dark8.tif");
+    // ImageJ's getFileList() already leaves out hidden files, so the hidden
+    // file must simply not appear as a processed or failed image.
+    checkNotContains("hidden file is not processed or failed", logA, "._dark8.tif |");
     checkContains("log counts 3 processed", logA, "Number of images processed: 3");
     checkContains("log counts 2 failed", logA, "Number of images failed or not supported: 2");
     checkContains("log status completed with errors", logA, "Completion status: Completed with errors.");
     checkContains("log records ImageJ version", logA, "ImageJ version: " + getVersion());
     checkContains("log records 8-bit scaling setting", logA, "Scale when converting");
     checkContains("log records bit depth choice", logA, "Bit depth for processing and output: Convert to 8-bit");
-    checkNotContains("no polarity warning for correctly set dark images", logA, "POLARITY WARNING");
+    checkNotContains("no polarity warning for correctly set dark images", logA, "| POLARITY WARNING");
 }
 
 // ---------------------------------------------------------------------------
@@ -134,7 +136,7 @@ outL3 = work + "out_light_as_dark/";
 runTina("mode=standardise input=[" + inLight + "] output=[" + outL3 + "] group=TestW suffix=_std inpolarity=dark outpolarity=dark rbr=" + RBR);
 logsW = findLogs(outL3, "TestW_signal_standardisation_log_");
 if (logsW.length > 0) {
-    checkContains("polarity warning for light image run as dark", File.openAsString(outL3 + logsW[0]), "POLARITY WARNING");
+    checkContains("polarity warning for light image run as dark", File.openAsString(outL3 + logsW[0]), "light8.tif | OK | 8-bit, 200x150 px | output bit depth: 8-bit | output inverted: No | POLARITY WARNING");
 } else {
     check("polarity warning log written", false);
 }
@@ -393,7 +395,7 @@ function checkCalibration(name, path) {
     getPixelSize(unit, pw, ph);
     close();
     ok = false;
-    if (pw == 0.65 && ph == 0.65) {
+    if (abs(pw - 0.65) < 1e-9 && abs(ph - 0.65) < 1e-9) {
         if (startsWith(unit, "micron") || unit == "um" || unit == "µm") {
             ok = true;
         }

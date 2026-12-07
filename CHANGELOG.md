@@ -7,7 +7,7 @@ All notable changes to TINA will be documented in this file.
 ### Fixed
 
 - Signal Standardisation no longer reports "Completed successfully" when images fail. Each image's outcome (OK, FAILED, NOT SUPPORTED, SKIPPED) is recorded in the log, and an image that cannot be opened no longer stops the batch.
-- Hidden system files (names starting with `.`, such as macOS `._image.tif` files) are skipped and listed in the log instead of causing errors.
+- Hidden system files (names starting with `.`, such as macOS `._image.tif` files) are ignored instead of causing errors.
 - Multi-plane images (stacks, multichannel, time series) are detected and reported instead of being only partly processed.
 - Removed the separate **Light background** Subtract Background option. TINA already inverts light-background images through the original polarity setting, so ticking both applied the light-background correction to an image that was already dark-background.
 - Output polarity is now applied from the known image state (every image has a dark background after TINA's polarity step) instead of a mean-intensity threshold (mean > 127), so every image in a batch is treated identically.

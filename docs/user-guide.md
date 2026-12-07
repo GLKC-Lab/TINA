@@ -237,7 +237,7 @@ The signal standardisation dialog will appear. Have your signal refinement log o
 
 #### Step 3 — Processing
 
-Click **OK**. TINA will process each TIFF file in the input folder automatically. A progress bar and the current filename are shown in the FIJI status bar. Hidden system files (names starting with `.`, such as macOS `._image.tif` files) are ignored and listed in the log. If an image cannot be opened, or is multi-plane, TINA records it in the log and moves on to the next image. Do not close FIJI or open other files while batch processing is running. When complete, TINA will display a summary message showing how many images were processed and where the log was saved.
+Click **OK**. TINA will process each TIFF file in the input folder automatically. A progress bar and the current filename are shown in the FIJI status bar. Hidden system files (names starting with `.`, such as macOS `._image.tif` files) are ignored. If an image cannot be opened, or is multi-plane, TINA records it in the log and moves on to the next image. Do not close FIJI or open other files while batch processing is running. When complete, TINA will display a summary message showing how many images were processed and where the log was saved.
 
 #### Step 4 — Check your outputs
 
