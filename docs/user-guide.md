@@ -173,12 +173,12 @@ The settings log is updated after every round, so if you cancel part-way through
 TINA will open two preview images for each of your test images:
 
 - **Processed image:** your image after background correction, shown in your chosen LUT. Look at the background regions: do they appear uniformly dark/blank? Is the signal in the foreground still present and well-defined?
-- **Binary image:** the result of automatic thresholding applied to the processed image. This shows what a segmentation algorithm would identify as signal (white) versus background (black). This is often the most informative view for assessing correction quality.
+- **Binary image:** the result of automatic thresholding applied to the processed image. This shows what a segmentation algorithm would identify as signal (black) versus background (white). TINA's binary previews are displayed as black signal on a white background. This is often the most informative view for assessing correction quality.
 
 If you enabled Synchronize Windows, TINA positions the controller for easier access. For the most useful linked comparison, enable **Sync Cursor**, **Image Coordinates**, and **Image Scaling**, then click **Synchronize All**. You can pan or zoom one preview while the corresponding region remains aligned in the other preview windows.
 
 > 🔍 **What to look for in the binary image**
-> The binary image is your most direct indicator of correction quality. You want genuine signal (cells, fibres, labelled structures) to appear white, and background to appear black. If large regions of background are white (noisy), your correction may be insufficient. If your biological structures are partially or fully black (absent), your correction may be too aggressive.
+> The binary image is your most direct indicator of correction quality. You want genuine signal (cells, fibres, labelled structures) to appear black, and background to appear white. If large regions of background are black (noisy), your correction may be insufficient. If your biological structures are partially or fully white (absent), your correction may be too aggressive.
 
 The inspection guidance remains visible while the preview windows are interactive. When inspection is complete, click **OK - Continue** to proceed to the background-correction assessment.
 
@@ -298,7 +298,7 @@ As a general rule: the RBR should be at least as large as the largest object you
 | TINA dialog does not appear after running the macro | Ensure FIJI (not plain ImageJ) is version 1.53 or later. Go to **Help → Update FIJI** to update. |
 | File selection dialog does not open for a test image | The maximum is 7 test images. Ensure you entered a valid number (1–7). |
 | Preview images open but look identical across rounds | Check that you changed the RBR or at least one option between rounds. Small RBR differences on some image types may produce visually similar results — try a larger step change (e.g., 25 vs 75). |
-| Binary image is entirely white or entirely black | An entirely white binary suggests the image is very low contrast after correction (possibly over-corrected). An entirely black binary suggests no signal was detected above threshold (possibly heavily over-corrected, or image polarity is set incorrectly). Check your polarity setting. |
+| Binary image is entirely white or entirely black | Signal is shown in black. An entirely white binary means nothing was detected as signal (possibly heavily over-corrected, or the image polarity is set incorrectly). An entirely black binary means almost everything was detected as signal (possibly under-corrected, very low contrast after correction, or the polarity is set incorrectly). Check your polarity setting. |
 | Batch processing finishes immediately with zero images processed | TINA only processes `.tif` and `.tiff` files. Check that your input folder contains files with these extensions. Note that `.TIF` (uppercase) should also be detected. |
 | Output images look different from previews | Preview images in Workflow 1 are displayed with a specific LUT for visual assessment. Output images from Workflow 2 are saved with the Grays LUT and should be identical in pixel values to what the previews showed. Open an output image, reset brightness/contrast, and compare. |
 | TINA says some test images cannot be used | The image could not be opened, or it is multi-plane (a stack, multichannel or time-series file). TINA v1.1.0 processes single-plane images only. Split channels or slices into separate TIFFs first. |
