@@ -30,6 +30,7 @@ Version 1.0.1 improves the interactive Signal Refinement workflow through cleare
 - **Guided preview comparison** — inspect processed and binary previews with optional linked panning, zooming, coordinates, and cursor positions through ImageJ's Synchronize Windows tool
 - **Batch signal standardisation** — apply validated settings uniformly across an entire image set
 - **Image polarity management** — supports both dark-background and light-background input/output configurations, with a polarity check that flags images that may not match the selected setting
+- **Bit depth choice** — convert down to 8-bit or keep each image's original bit depth; images are never converted to a higher bit depth
 - **Calibration metadata preservation** — pixel width, height, voxel depth, and unit are retained from source images
 - **Optional noise reduction** — median filter (radius = 1) applied after background correction
 - **Reproducibility logs** — automated, timestamped processing logs for both workflows, recording all parameters, the software environment, and per-image outcomes
@@ -100,14 +101,14 @@ Use this workflow after completing Signal Refinement to batch-process your full 
 1. Prompts you to select an input folder containing TIFF images and an output folder.
 2. You enter the background correction parameters identified during Signal Refinement.
 3. TINA processes all TIFF images in the input folder using a standardised pipeline.
-4. Standardised 8-bit TIFF images are saved to the output folder.
+4. Standardised TIFF images (8-bit, or the original bit depth if selected) are saved to the output folder.
 5. A processing log is saved recording all parameters, file counts, and completion status.
 
 **Processing pipeline applied to each image:**
 
 1. Open TIFF image.
 2. Record original calibration metadata.
-3. Convert to 8-bit.
+3. Convert to 8-bit, or keep the original bit depth if selected (never converted up).
 4. Invert if input polarity is light background with dark signal.
 5. Apply background subtraction using ImageJ/FIJI **Subtract Background** (the image always has a dark background at this point).
 6. Apply median filter (radius = 1) if selected.
@@ -123,7 +124,7 @@ Use this workflow after completing Signal Refinement to batch-process your full 
 |---|---|
 | `*_processed.tif` | Background-corrected preview image with selected LUT (Signal Refinement) |
 | `*_binary.tif` | Binary threshold preview for assessing correction quality (Signal Refinement) |
-| `*_standardised.tif` | Final batch-processed image (Signal Standardisation) |
+| `*_standardised.tif` | Final batch-processed image, 8-bit or original bit depth (Signal Standardisation) |
 | `*_signal_refinement_log_YYYYMMDD-HHMMSS.txt` | Full log of all tested settings and per-image assessments |
 | `*_signal_standardisation_log_YYYYMMDD-HHMMSS.txt` | Full log of the batch-processing run, including parameters, software environment, and per-image outcomes |
 

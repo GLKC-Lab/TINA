@@ -91,10 +91,10 @@ You point TINA at a folder of TIFF images and enter the settings you confirmed i
 | Software | FIJI (free download: [fiji.sc](https://fiji.sc)). TINA requires FIJI version 1.53 or later. |
 | Operating system | Windows, macOS, or Linux. |
 | Image format | TIFF (.tif or .tiff). Single-plane images only (one channel, one z-slice, one time point). Multi-plane files are detected and reported, not processed. |
-| Bit depth | 8-bit or 16-bit input accepted. TINA converts all images to 8-bit at the start of processing. |
+| Bit depth | 8-bit, 16-bit or 32-bit greyscale, or RGB. You choose whether TINA converts images down to 8-bit or keeps their original bit depth; TINA never converts to a higher bit depth. RGB images are always converted to 8-bit greyscale. |
 
 > 📋 **Note on bit depth**
-> If your original images are 16-bit, they will be converted to 8-bit during TINA processing. This is a one-way reduction in dynamic range. If your downstream analysis requires 16-bit data, keep an untouched copy of your original images and use TINA-processed images only for the specific quantification step that needs them. Document this in your methods.
+> **Convert to 8-bit** uses ImageJ's *Image › Type › 8-bit*. For 16-bit and 32-bit images this is a one-way reduction in dynamic range, and ImageJ maps each image's current display range (normally its own darkest-to-brightest pixel values) to 0–255 when *Edit › Options › Conversions › Scale when converting* is on. Intensities may then not be comparable across images. **Keep original bit depth** avoids this conversion. TINA records the bit depth choice and the *Scale when converting* setting in every log. If you keep the original bit depth for light-background 16-bit or 32-bit images, note that ImageJ's *Invert* step for those image types depends on the image's own intensity range (and, for 16-bit, on ImageJ's 16-bit inversion preference), exactly as when you run *Edit › Invert* by hand. Keep an untouched copy of your original images and document the choice in your methods.
 
 ### 3.2 Installing TINA
 
@@ -139,6 +139,7 @@ After selecting Signal Refinement Workflow, a dialog box will appear with the fo
 | Number of test images | How many representative images to evaluate (1–7). Three to five is recommended for a robust calibration. |
 | Group or image set name | A short label for this calibration session (e.g., "Batch1_IF"). This will appear in the log filename. |
 | Original image polarity | Whether your raw images have bright signal on a dark background (most fluorescence images) or dark signal on a light background (e.g., DAB staining, H&E, brightfield). TINA inverts light-background images first, so background correction always runs on a dark background. |
+| Bit depth for processing | **Convert to 8-bit** (as in TINA v1.0.x) or **Keep original bit depth**. See the note on bit depth in [Section 3.1](#31-requirements). Use the same choice in Workflow 2. |
 | Viewing LUT for preview | The colour map used for the processed preview. Fire is recommended for fluorescence; Grays for brightfield. |
 | Synchronize Windows | Check this if you want FIJI to link the cursor position across all open preview windows. Recommended. |
 
@@ -228,6 +229,7 @@ The signal standardisation dialog will appear. Have your signal refinement log o
 | Output filename suffix | Text appended to each output filename (default: `_standardised`). For example, `image01.tif` becomes `image01_standardised.tif`. |
 | Original image polarity | Match this to what you entered in Workflow 1. |
 | Output image polarity | The polarity you want in your output files. Every image has a dark background after correction; if you choose light background with dark signal, every output image is inverted before saving. Choose dark background unless your downstream analysis needs light-background images. |
+| Bit depth for processing and output | Match to your Workflow 1 selection. |
 | Rolling ball radius | Enter the value you selected in Workflow 1. |
 | Sliding paraboloid | Match to your Workflow 1 selection. |
 | Disable smoothing | Match to your Workflow 1 selection. |
@@ -283,7 +285,7 @@ As a general rule: the RBR should be at least as large as the largest object you
 
 | File | Description |
 |---|---|
-| `[image][suffix].tif` | Standardised 8-bit TIFF. Background-corrected, polarity-standardised, calibration metadata preserved. |
+| `[image][suffix].tif` | Standardised TIFF (8-bit, or the original bit depth if you chose to keep it). Background-corrected, polarity-standardised, calibration metadata preserved. |
 | `[group]_signal_standardisation_log_[YYYYMMDD-HHMMSS].txt` | Full batch processing log: parameters, software environment, start/end timestamps, elapsed time, step-by-step pipeline description, and per-image outcomes. |
 
 > 📋 **Keep your logs**

@@ -11,10 +11,12 @@ All notable changes to TINA will be documented in this file.
 - Multi-plane images (stacks, multichannel, time series) are detected and reported instead of being only partly processed.
 - Removed the separate **Light background** Subtract Background option. TINA already inverts light-background images through the original polarity setting, so ticking both applied the light-background correction to an image that was already dark-background.
 - Output polarity is now applied from the known image state (every image has a dark background after TINA's polarity step) instead of a mean-intensity threshold (mean > 127), so every image in a batch is treated identically.
+- TINA no longer leaves ImageJ's global **Black background** binary option switched off. It is changed only for the Make Binary preview step and restored immediately afterwards with `saveSettings()`/`restoreSettings()`.
 - Two test images with the same filename no longer overwrite each other's preview files.
 
 ### Added
 
+- Bit depth option in both workflows: **Convert to 8-bit** (v1.0.x behaviour, default) or **Keep original bit depth**. Images are never converted to a higher bit depth; RGB images are always converted to 8-bit greyscale.
 - Polarity guidance in the workflow dialogs, and a polarity check that warns when an image's background still appears light after the polarity step. The check never changes pixel values.
 - Overwrite protection: the output folder must differ from the input folder, and TINA asks before overwriting existing output or refinement files.
 - Log filenames include the date and time, so earlier logs are never overwritten.
@@ -30,7 +32,7 @@ All notable changes to TINA will be documented in this file.
 
 ### Compatibility
 
-- The Subtract Background, median filter, 8-bit conversion and calibration steps are unchanged.
+- The Subtract Background, median filter, 8-bit conversion and calibration steps are unchanged. The default bit depth choice (Convert to 8-bit) reproduces v1.0.x.
 - Results differ from v1.0.1 only where v1.0.1 behaved incorrectly: runs where both light input polarity and the Light background option were selected, and batch images whose output polarity was decided differently by the mean > 127 rule.
 
 ## [1.0.1] - 2026-07-17

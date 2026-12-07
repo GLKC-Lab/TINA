@@ -39,6 +39,12 @@ var TINA_VERSION = "1.1.0";
 var POLARITY_DARK = "Dark background with bright signal";
 var POLARITY_LIGHT = "Light background with dark signal";
 
+// Bit depth options. TINA can keep each image's original bit depth or convert
+// down to 8-bit; it never converts up to a higher bit depth.
+var BITDEPTH_KEEP = "Keep original bit depth";
+var BITDEPTH_8BIT = "Convert to 8-bit";
+var bitDepthMode = "Convert to 8-bit";
+
 macro "TINA" {
     Dialog.create("TINA");
     Dialog.addMessage("A workflow for microscopy image optimisation and batch preprocessing prior to quantitative analysis.");
@@ -68,6 +74,8 @@ function runSignalRefinementWorkflow() {
     Dialog.addString("Experimental group or image set name", "Group_A");
     Dialog.addChoice("Original image polarity", newArray(POLARITY_DARK, POLARITY_LIGHT), POLARITY_DARK);
     Dialog.addMessage(getPolarityGuidanceText());
+    Dialog.addChoice("Bit depth for processing", newArray(BITDEPTH_8BIT, BITDEPTH_KEEP), BITDEPTH_8BIT);
+    Dialog.addMessage(getBitDepthGuidanceText());
     Dialog.addChoice("Viewing LUT for processed preview", newArray("Fire", "Grays", "Green", "Cyan", "Magenta", "Red", "Blue"), "Fire");
     Dialog.addCheckbox("Open Synchronize Windows during comparison", true);
     Dialog.show();
@@ -75,6 +83,7 @@ function runSignalRefinementWorkflow() {
     numTestImages = Dialog.getNumber();
     groupName = Dialog.getString();
     inputPolarity = Dialog.getChoice();
+    bitDepthMode = Dialog.getChoice();
     previewLUT = Dialog.getChoice();
     syncComparisonWindows = Dialog.getCheckbox();
 
@@ -295,7 +304,7 @@ function processOneSignalRefinementImage(path, imageLabel, optDir, settingsLabel
 
     getPixelSize(originalUnit, originalPixelWidth, originalPixelHeight, originalVoxelDepth);
 
-    run("8-bit");
+    applyBitDepth();
 
     if (inputPolarity == POLARITY_LIGHT) {
         run("Invert");
@@ -325,8 +334,16 @@ function processOneSignalRefinementImage(path, imageLabel, optDir, settingsLabel
 
     selectImage(binaryID);
     applyCalibration(originalPixelWidth, originalPixelHeight, originalVoxelDepth, originalUnit);
+    // Make Binary uses ImageJ's global Black background option (Process >
+    // Binary > Options). TINA needs it off for its previews (black signal on
+    // white), so the user's settings are saved immediately before and
+    // restored immediately after, using ImageJ's saveSettings() and
+    // restoreSettings(). No dialog appears in between, so the user's setting
+    // cannot be left changed.
+    saveSettings();
     setOption("BlackBackground", false);
     run("Make Binary");
+    restoreSettings();
     applyCalibration(originalPixelWidth, originalPixelHeight, originalVoxelDepth, originalUnit);
     saveAs("Tiff", optDir + binaryTitle + ".tif");
 
@@ -463,7 +480,7 @@ function checkTestImages(imagePaths, imageLabels, inputPolarity) {
         }
 
         // Same polarity steps as processing (on this temporary copy only).
-        run("8-bit");
+        applyBitDepth();
         if (inputPolarity == POLARITY_LIGHT) {
             run("Invert");
         }
@@ -587,6 +604,8 @@ function runSignalStandardisationWorkflow() {
         Dialog.addMessage(getPolarityGuidanceText());
         Dialog.addChoice("Output image polarity", newArray(POLARITY_DARK, POLARITY_LIGHT), outputPolarity);
         Dialog.addMessage(getOutputPolarityGuidanceText());
+        Dialog.addChoice("Bit depth for processing and output", newArray(BITDEPTH_8BIT, BITDEPTH_KEEP), bitDepthMode);
+        Dialog.addMessage(getBitDepthGuidanceText());
         Dialog.addNumber("Rolling ball radius (pixels)", rbr);
         Dialog.addCheckbox("Sliding paraboloid", slidingParaboloid);
         Dialog.addCheckbox("Disable smoothing", disableSmoothing);
@@ -598,6 +617,7 @@ function runSignalStandardisationWorkflow() {
         extension = Dialog.getString();
         inputPolarity = Dialog.getChoice();
         outputPolarity = Dialog.getChoice();
+        bitDepthMode = Dialog.getChoice();
         rbr = Dialog.getNumber();
         slidingParaboloid = Dialog.getCheckbox();
         disableSmoothing = Dialog.getCheckbox();
@@ -785,7 +805,7 @@ function processOneSignalStandardisationImage(path, outputPath, rbr, slidingPara
 
     getPixelSize(originalUnit, originalPixelWidth, originalPixelHeight, originalVoxelDepth);
 
-    run("8-bit");
+    applyBitDepth();
 
     if (inputPolarity == POLARITY_LIGHT) {
         run("Invert");
@@ -818,6 +838,8 @@ function processOneSignalStandardisationImage(path, outputPath, rbr, slidingPara
 
     applyCalibration(originalPixelWidth, originalPixelHeight, originalVoxelDepth, originalUnit);
 
+    outputBitDepth = "" + bitDepth() + "-bit";
+
     saveAs("Tiff", outputPath);
     close();
 
@@ -825,7 +847,7 @@ function processOneSignalStandardisationImage(path, outputPath, rbr, slidingPara
         return "FAILED | " + description + " | output file was not written";
     }
 
-    return "OK | " + description + " | output inverted: " + outputInverted + polarityNote;
+    return "OK | " + description + " | output bit depth: " + outputBitDepth + " | output inverted: " + outputInverted + polarityNote;
 }
 
 function getStandardisedOutputPath(outputDir, filename, extension) {
@@ -847,6 +869,23 @@ function getOutputPolarityGuidanceText() {
     text = "Output polarity: the polarity your saved images should have. Choose 'Dark background with bright signal'\n";
     text = text + "unless your downstream analysis needs light-background images.";
     return text;
+}
+
+function getBitDepthGuidanceText() {
+    text = "Bit depth: 'Convert to 8-bit' uses ImageJ's Image > Type > 8-bit. 'Keep original bit depth' processes\n";
+    text = text + "8-bit, 16-bit and 32-bit images at their original bit depth. TINA never converts to a higher bit depth.\n";
+    text = text + "RGB colour images are always converted to 8-bit greyscale.";
+    return text;
+}
+
+function applyBitDepth() {
+    // Converts the active image down to 8-bit when selected (and always for
+    // RGB, which must become greyscale). Never converts to a higher bit depth.
+    if (bitDepthMode == BITDEPTH_8BIT || bitDepth() == 24) {
+        if (bitDepth() != 8) {
+            run("8-bit");
+        }
+    }
 }
 
 function getLightBackgroundNoteText() {
@@ -891,10 +930,16 @@ function describeOpenImage() {
 }
 
 function appearsOppositePolarity(inputPolarity) {
-    // Called on the active 8-bit image after TINA's polarity step, when the
-    // image is expected to have a dark background. The most common pixel
-    // value (mode) is used as a proxy for the background level.
-    return (getValue("Mode") > 127);
+    // Called on the active image after TINA's polarity step, when the image is
+    // expected to have a dark background. The most common pixel value (mode)
+    // is used as a proxy for the background level and compared with the
+    // midpoint of the image's own intensity range, so the check works for
+    // 8-bit, 16-bit and 32-bit images.
+    getRawStatistics(nPixels, mean, min, max);
+    if (max <= min) {
+        return false;
+    }
+    return (getValue("Mode") > (min + max) / 2);
 }
 
 function isValidRBR(value) {
@@ -1063,6 +1108,7 @@ function writeSignalRefinementLogHeader(logPath, groupName, runTimestamp, inputP
     text = text + "Experimental group or image set name: " + groupName + "\n";
     text = text + "Start date/time: " + runTimestamp + "\n";
     text = text + "Original image polarity: " + inputPolarity + "\n";
+    text = text + "Bit depth for processing: " + bitDepthMode + "\n";
     text = text + "Preview LUT: " + previewLUT + "\n";
     text = text + "Calibration metadata: Pixel width, pixel height, voxel depth, and unit were preserved from the original image where available.\n";
     text = text + "Output base folder: " + outputBase + "\n";
@@ -1082,14 +1128,14 @@ function writeSignalRefinementLogHeader(logPath, groupName, runTimestamp, inputP
     text = text + "-------------------------------------------\n";
     text = text + "1. Open manually selected TIFF image.\n";
     text = text + "2. Record original image calibration metadata.\n";
-    text = text + "3. Convert to 8-bit (Image > Type > 8-bit).\n";
+    text = text + "3. If 'Convert to 8-bit' was selected (or the image is RGB), convert to 8-bit (Image > Type > 8-bit); otherwise keep the original bit depth. Never converted to a higher bit depth.\n";
     text = text + "4. Invert if the original image polarity is light background with dark signal.\n";
     text = text + "5. Apply ImageJ/FIJI Subtract Background (rolling ball radius and options as listed; the 'light background' option is not used).\n";
     text = text + "6. Apply median filter radius 1 for noise reduction if selected.\n";
     text = text + "7. Reapply original calibration metadata.\n";
     text = text + "8. Save processed preview TIFF.\n";
     text = text + "9. Duplicate processed image.\n";
-    text = text + "10. Convert duplicate to binary using Make Binary (ImageJ default thresholding; Black background option off).\n";
+    text = text + "10. Convert duplicate to binary using Make Binary (ImageJ default thresholding; Black background option off for this step only; the user's setting is restored afterwards).\n";
     text = text + "11. Reapply original calibration metadata.\n";
     text = text + "12. Save binary preview TIFF.\n\n";
 
@@ -1134,6 +1180,7 @@ function writeSignalStandardisationLogHeader(logPath, groupName, startDateTime, 
 
     text = text + "Original image polarity: " + inputPolarity + "\n";
     text = text + "Output image polarity: " + outputPolarity + "\n";
+    text = text + "Bit depth for processing and output: " + bitDepthMode + "\n";
     text = text + "Rolling ball radius: " + rbr + "\n";
     text = text + "Sliding paraboloid: " + yesNo(slidingParaboloid) + "\n";
     text = text + "Disable smoothing: " + yesNo(disableSmoothing) + "\n";
@@ -1146,7 +1193,7 @@ function writeSignalStandardisationLogHeader(logPath, groupName, startDateTime, 
     text = text + "--------------------------------------------------\n";
     text = text + "1. Open TIFF image.\n";
     text = text + "2. Record original image calibration metadata.\n";
-    text = text + "3. Convert to 8-bit (Image > Type > 8-bit).\n";
+    text = text + "3. If 'Convert to 8-bit' was selected (or the image is RGB), convert to 8-bit (Image > Type > 8-bit); otherwise keep the original bit depth. Never converted to a higher bit depth.\n";
     text = text + "4. Invert if the original image polarity is light background with dark signal.\n";
     text = text + "5. Apply ImageJ/FIJI Subtract Background (rolling ball radius and options as listed; the 'light background' option is not used).\n";
     text = text + "6. Apply median filter radius 1 for noise reduction if selected.\n";
@@ -1155,7 +1202,7 @@ function writeSignalStandardisationLogHeader(logPath, groupName, startDateTime, 
     text = text + "9. Reapply original calibration metadata.\n";
     text = text + "10. Save standardised TIFF image.\n";
     text = text + "Multi-plane images (stacks, multichannel, time series) are not processed and are listed as NOT SUPPORTED.\n";
-    text = text + "A POLARITY WARNING means the image's most common pixel value was above 127 after step 4; it is a flag for checking only and does not change processing.\n\n";
+    text = text + "A POLARITY WARNING means the image's most common pixel value was above the midpoint of its intensity range after step 4; it is a flag for checking only and does not change processing.\n\n";
 
     text = text + "TIFF images found: " + candidateCount + "\n";
     if (hiddenSkipped.length > 0) {
