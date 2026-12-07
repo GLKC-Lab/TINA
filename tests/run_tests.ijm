@@ -203,6 +203,9 @@ function runTina(tinaArgs) {
     print("runTina: " + tinaArgs);
     run("Close All");
     runMacro(tinaPath, tinaArgs);
+    // TINA switches batch mode off when it finishes; switch it back on so
+    // test images stay registered without display windows.
+    setBatchMode(true);
     run("Close All");
 }
 

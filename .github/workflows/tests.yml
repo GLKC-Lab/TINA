@@ -38,12 +38,12 @@ jobs:
           rm -rf "$WORK"
           xvfb-run -a java -jar ij.jar -batch tests/run_tests.ijm "tina=[$PWD/$TINA] work=[$WORK]" &
           PID=$!
-          for i in $(seq 1 240); do
+          for i in $(seq 1 180); do
             kill -0 $PID 2>/dev/null || break
             sleep 1
           done
           if kill -0 $PID 2>/dev/null; then
-            echo "Tests still running after 240 s: probably waiting on a dialog. Java thread dump:"
+            echo "Tests still running after 180 s: probably waiting on a dialog. Java thread dump:"
             JPID=$(pgrep -f "^java -jar ij.jar" | head -1)
             jstack "$JPID" | grep -B2 -A40 '"main"\|Dialog' | head -150 || true
             kill $PID || true
