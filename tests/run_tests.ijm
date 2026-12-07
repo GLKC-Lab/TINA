@@ -80,7 +80,7 @@ compareToManual("rgb equals manual steps", outA + "rgb_std.tif", inDark + "rgb.t
 checkCalibration("dark8 calibration preserved", outA + "dark8_std.tif");
 
 logsA = findLogs(outA, "TestA_signal_standardisation_log_");
-check("exactly one log written", logsA.length == 1);
+checkEq("exactly one log written", logsA.length, 1);
 if (logsA.length > 0) {
     logA = File.openAsString(outA + logsA[0]);
     checkContains("log records corrupt file as FAILED", logA, "corrupt.tif | FAILED");
@@ -92,7 +92,7 @@ if (logsA.length > 0) {
     checkContains("log records ImageJ version", logA, "ImageJ version: " + getVersion());
     checkContains("log records 8-bit scaling setting", logA, "Scale when converting");
     checkContains("log records bit depth choice", logA, "Bit depth for processing and output: Convert to 8-bit");
-    check("no polarity warning for correctly set dark images", indexOf(logA, "POLARITY WARNING") == -1);
+    checkNotContains("no polarity warning for correctly set dark images", logA, "POLARITY WARNING");
 }
 
 // ---------------------------------------------------------------------------
@@ -102,12 +102,12 @@ section("2. Overwrite protection");
 before = getFileList(outA);
 runTina("mode=standardise input=[" + inDark + "] output=[" + outA + "] group=TestA suffix=_std rbr=" + RBR + " existing=stop");
 after = getFileList(outA);
-check("existing=stop writes nothing when outputs exist", after.length == before.length);
+checkEq("existing=stop writes nothing when outputs exist", after.length, before.length);
 
 wait(1100); // log filenames are timestamped to the second
 runTina("mode=standardise input=[" + inDark + "] output=[" + outA + "] group=TestA suffix=_std rbr=" + RBR + " existing=skip");
 logsA2 = findLogs(outA, "TestA_signal_standardisation_log_");
-check("existing=skip writes a new log and keeps the old one", logsA2.length == 2);
+checkEq("existing=skip writes a new log and keeps the old one", logsA2.length, 2);
 if (logsA2.length == 2) {
     newest = File.openAsString(outA + logsA2[1]);
     checkContains("skipped images are logged", newest, "dark8.tif | SKIPPED");
@@ -116,7 +116,7 @@ if (logsA2.length == 2) {
 inBefore = getFileList(inDark);
 runTina("mode=standardise input=[" + inDark + "] output=[" + inDark + "] group=Same suffix= rbr=" + RBR + " existing=overwrite");
 inAfter = getFileList(inDark);
-check("same input and output folder is refused", inAfter.length == inBefore.length);
+checkEq("same input and output folder is refused", inAfter.length, inBefore.length);
 
 // ---------------------------------------------------------------------------
 // 3. Polarity
@@ -229,8 +229,32 @@ function check(name, ok) {
     }
 }
 
+// The macro language does not accept comparisons inside function
+// arguments, so the helpers below compare with if statements.
 function checkContains(name, text, expected) {
-    check(name, indexOf(text, expected) != -1);
+    ok = false;
+    if (indexOf(text, expected) != -1) {
+        ok = true;
+    }
+    check(name, ok);
+}
+
+function checkNotContains(name, text, unexpected) {
+    ok = false;
+    if (indexOf(text, unexpected) == -1) {
+        ok = true;
+    }
+    check(name, ok);
+}
+
+function checkEq(name, actual, expected) {
+    ok = false;
+    if (actual == expected) {
+        ok = true;
+    } else {
+        note("      expected " + expected + ", got " + actual);
+    }
+    check(name, ok);
 }
 
 function findLogs(dir, prefix) {
@@ -370,7 +394,7 @@ function checkCalibration(name, path) {
     close();
     ok = false;
     if (pw == 0.65 && ph == 0.65) {
-        if (unit == "micron" || unit == "um" || indexOf(unit, "m") > 0) {
+        if (startsWith(unit, "micron") || unit == "um" || unit == "µm") {
             ok = true;
         }
     }
@@ -388,7 +412,7 @@ function checkBitDepth(name, path, expected) {
     open(path);
     depth = bitDepth();
     close();
-    check(name, depth == expected);
+    checkEq(name, depth, expected);
 }
 
 function blackBackgroundIsOn() {
@@ -401,5 +425,8 @@ function blackBackgroundIsOn() {
     run("Make Binary");
     inverting = is("Inverting LUT");
     close();
-    return !inverting;
+    if (inverting) {
+        return false;
+    }
+    return true;
 }
