@@ -1180,7 +1180,11 @@ function isValidRBR(value) {
 function isSameFolder(a, b) {
     a = normaliseFolderPath(a);
     b = normaliseFolderPath(b);
-    return (toLowerCase(a) == toLowerCase(b));
+    // (A string comparison cannot be returned directly in the macro language.)
+    if (toLowerCase(a) == toLowerCase(b)) {
+        return true;
+    }
+    return false;
 }
 
 function normaliseFolderPath(p) {
