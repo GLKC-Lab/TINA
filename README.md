@@ -14,6 +14,10 @@ TINA is an open-source ImageJ/FIJI macro workflow designed to support reproducib
 
 TINA is designed for broad compatibility across microscopy modalities, including immunofluorescence, brightfield, histological, and other biological imaging applications.
 
+## In development: v1.1.0
+
+Version 1.1.0 (unreleased) fixes robustness and reproducibility issues found in v1.0.1: batch runs now record failed or unsupported images instead of stopping, the separate **Light background** option has been removed (light-background images are handled by the polarity setting, which prevented a double correction), output polarity is applied consistently to every image, original images and earlier logs are protected from being overwritten, and logs now record the software environment and per-image outcomes. See [CHANGELOG.md](CHANGELOG.md).
+
 ## Latest release: v1.0.1
 
 Version 1.0.1 improves the interactive Signal Refinement workflow through clearer Signal Optimisation prompts, more detailed synchronised-comparison guidance, improved positioning and cleanup of the ImageJ **Synchronize Windows** controller, and an inspection dialog that remains visible while preview images can still be examined. The underlying image-processing and measurement pipeline is unchanged from v1.0.0.
@@ -25,17 +29,18 @@ Version 1.0.1 improves the interactive Signal Refinement workflow through cleare
 - **Interactive signal refinement** — test and compare background correction settings on representative images before batch processing
 - **Guided preview comparison** — inspect processed and binary previews with optional linked panning, zooming, coordinates, and cursor positions through ImageJ's Synchronize Windows tool
 - **Batch signal standardisation** — apply validated settings uniformly across an entire image set
-- **Image polarity management** — supports both dark-background and light-background input/output configurations
+- **Image polarity management** — supports both dark-background and light-background input/output configurations, with a polarity check that flags images that may not match the selected setting
 - **Calibration metadata preservation** — pixel width, height, voxel depth, and unit are retained from source images
 - **Optional noise reduction** — median filter (radius = 1) applied after background correction
-- **Reproducibility logs** — automated processing logs generated for both workflows, recording all parameters and per-image outcomes
+- **Reproducibility logs** — automated, timestamped processing logs for both workflows, recording all parameters, the software environment, and per-image outcomes
+- **Data protection** — outputs must go to a separate folder, and existing output files and logs are never silently overwritten
 
 ---
 
 ## Requirements
 
 - [FIJI](https://fiji.sc) (ImageJ version ≥ 1.53)
-- Input images in TIFF format
+- Input images in TIFF format (single-plane: one channel, one z-slice, one time point)
 
 ---
 
@@ -49,7 +54,7 @@ https://youtu.be/o-pia3ybPT0
 
 ## Installation
 
-1. Download `TINA_v1.0.1.ijm` from this repository.
+1. Download `TINA_v1.1.0.ijm` from this repository.
 2. Open FIJI.
 3. Install via one of the following methods:
    - Drag and drop the `.ijm` file onto the FIJI toolbar, then click **Run**.
@@ -81,7 +86,7 @@ Use this workflow first to calibrate your background correction settings using a
 | Parameter | Description |
 |---|---|
 | Rolling ball radius (RBR) | Lower values = stronger correction; higher values = weaker correction |
-| Light background | Enable if your images have a light background with dark signal |
+| Original image polarity | Choose light background with dark signal for brightfield/DAB/H&E-style images; TINA inverts these before correction |
 | Sliding paraboloid | Recommended for most fluorescence images |
 | Disable smoothing | Disables the pre-smoothing step in background subtraction |
 | Median filter | Optional noise reduction step after background correction |
@@ -104,9 +109,9 @@ Use this workflow after completing Signal Refinement to batch-process your full 
 2. Record original calibration metadata.
 3. Convert to 8-bit.
 4. Invert if input polarity is light background with dark signal.
-5. Apply background subtraction using ImageJ/FIJI **Subtract Background**.
+5. Apply background subtraction using ImageJ/FIJI **Subtract Background** (the image always has a dark background at this point).
 6. Apply median filter (radius = 1) if selected.
-7. Enforce output image polarity.
+7. Invert if the output polarity is light background with dark signal.
 8. Reapply original calibration metadata.
 9. Save the standardised TIFF.
 
@@ -119,8 +124,8 @@ Use this workflow after completing Signal Refinement to batch-process your full 
 | `*_processed.tif` | Background-corrected preview image with selected LUT (Signal Refinement) |
 | `*_binary.tif` | Binary threshold preview for assessing correction quality (Signal Refinement) |
 | `*_standardised.tif` | Final batch-processed image (Signal Standardisation) |
-| `*_signal_refinement_log.txt` | Full log of all tested settings and per-image assessments |
-| `*_signal_standardisation_log.txt` | Full log of the batch-processing run, including parameters and file counts |
+| `*_signal_refinement_log_YYYYMMDD-HHMMSS.txt` | Full log of all tested settings and per-image assessments |
+| `*_signal_standardisation_log_YYYYMMDD-HHMMSS.txt` | Full log of the batch-processing run, including parameters, software environment, and per-image outcomes |
 
 ---
 
@@ -130,7 +135,7 @@ If you use TINA in your research, please cite the version used in your analysis.
 
 > Kennedy-Clark, G. L. & Jobling, P. (2026). *TINA: A workflow for microscopy image optimisation and batch preprocessing prior to quantitative analysis* (v1.0.1). Zenodo. https://doi.org/10.5281/zenodo.20541754
 
-A `CITATION.cff` file is included in this repository for automated citation tools. After the v1.0.1 Zenodo deposit is created, replace the version-specific DOI above with the DOI assigned to that release if it differs.
+A `CITATION.cff` file is included in this repository for automated citation tools.
 
 ---
 

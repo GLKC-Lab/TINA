@@ -2,7 +2,7 @@
 
 **A workflow for microscopy image optimisation and batch preprocessing prior to quantitative analysis**
 
-Version 1.0.1 | GL Kennedy-Clark & P. Jobling | GLKC Lab
+Version 1.1.0 (in development) | GL Kennedy-Clark & P. Jobling | GLKC Lab
 
 DOI: 10.5281/zenodo.20541754
 
@@ -90,7 +90,7 @@ You point TINA at a folder of TIFF images and enter the settings you confirmed i
 |---|---|
 | Software | FIJI (free download: [fiji.sc](https://fiji.sc)). TINA requires FIJI version 1.53 or later. |
 | Operating system | Windows, macOS, or Linux. |
-| Image format | TIFF (.tif or .tiff). Single-channel images only. |
+| Image format | TIFF (.tif or .tiff). Single-plane images only (one channel, one z-slice, one time point). Multi-plane files are detected and reported, not processed. |
 | Bit depth | 8-bit or 16-bit input accepted. TINA converts all images to 8-bit at the start of processing. |
 
 > 📋 **Note on bit depth**
@@ -98,10 +98,10 @@ You point TINA at a folder of TIFF images and enter the settings you confirmed i
 
 ### 3.2 Installing TINA
 
-1. Download `TINA_v1.0.1.ijm` from the [GitHub repository](https://github.com/GLKC-Lab/TINA)
+1. Download `TINA_v1.1.0.ijm` from the [GitHub repository](https://github.com/GLKC-Lab/TINA)
 2. Open FIJI
-3. **Option A — drag and drop:** drag `TINA_v1.0.1.ijm` directly onto the FIJI toolbar. The macro editor will open. Click **Run**.
-4. **Option B — menu:** go to **Plugins → Macros → Run…** and navigate to `TINA_v1.0.1.ijm`.
+3. **Option A — drag and drop:** drag `TINA_v1.1.0.ijm` directly onto the FIJI toolbar. The macro editor will open. Click **Run**.
+4. **Option B — menu:** go to **Plugins → Macros → Run…** and navigate to `TINA_v1.1.0.ijm`.
 
 No additional plugins or dependencies are required. TINA uses only built-in ImageJ/FIJI functions.
 
@@ -110,7 +110,7 @@ No additional plugins or dependencies are required. TINA uses only built-in Imag
 Before running TINA, organise your files as follows:
 
 - Place all images you want to process in a single folder. TINA processes every `.tif` and `.tiff` file it finds in that folder.
-- Create a separate output folder. Do not use the same folder as your inputs — TINA will write new files there.
+- Create a separate output folder. TINA will not let you use the input folder as the output folder, so your original images cannot be overwritten.
 - Keep a small set of representative test images (2–5 images from different conditions or acquisition sessions if possible) accessible for Workflow 1.
 - Do not mix images acquired with different magnifications, exposure settings, or staining protocols in the same batch unless you have verified that a single set of correction parameters is appropriate for all of them.
 
@@ -121,7 +121,7 @@ Before running TINA, organise your files as follows:
 ### 4.1 Launching TINA
 
 1. Open FIJI.
-2. Run `TINA_v1.0.1.ijm` using one of the methods described in [Section 3.2](#32-installing-tina).
+2. Run `TINA_v1.1.0.ijm` using one of the methods described in [Section 3.2](#32-installing-tina).
 3. The TINA launch dialog will appear. Select the workflow you want to run from the dropdown menu.
 
 Select **Signal Refinement Workflow** if this is the first time you are working with this image set, or whenever you are using a new imaging protocol. Select **Signal Standardisation Workflow** once you have confirmed your settings in Workflow 1.
@@ -138,17 +138,19 @@ After selecting Signal Refinement Workflow, a dialog box will appear with the fo
 |---|---|
 | Number of test images | How many representative images to evaluate (1–7). Three to five is recommended for a robust calibration. |
 | Group or image set name | A short label for this calibration session (e.g., "Batch1_IF"). This will appear in the log filename. |
-| Original image polarity | Whether your raw images have bright signal on a dark background (most fluorescence images) or dark signal on a light background (e.g., DAB staining, brightfield). |
+| Original image polarity | Whether your raw images have bright signal on a dark background (most fluorescence images) or dark signal on a light background (e.g., DAB staining, H&E, brightfield). TINA inverts light-background images first, so background correction always runs on a dark background. |
 | Viewing LUT for preview | The colour map used for the processed preview. Fire is recommended for fluorescence; Grays for brightfield. |
 | Synchronize Windows | Check this if you want FIJI to link the cursor position across all open preview windows. Recommended. |
 
 #### Step 2 — Select your test images
 
-A series of file selection dialogs will open, one per test image. Navigate to and select each representative TIFF image. TINA will not open or process these images yet — it is just recording the file paths.
+A series of file selection dialogs will open, one per test image. Navigate to and select each representative TIFF image.
+
+TINA then checks each test image without saving anything. It confirms the image can be opened and is single-plane, and it runs a **polarity check**: after the polarity step, the image's most common pixel value (usually the background) should be dark. If a test image's background still looks light, TINA explains the likely cause and lets you either stop and change the polarity setting or continue. The check never changes your images. If two test images share the same filename, TINA labels the second one with `_2` so their preview files do not overwrite each other.
 
 #### Step 3 — Select your output folder
 
-Choose or create a folder where TINA will save the signal refinement preview images and log. A subfolder called `Signal refinement` will be created inside it automatically.
+Choose or create a folder where TINA will save the signal refinement preview images and log. A subfolder called `Signal refinement` will be created inside it automatically. If that subfolder already contains TIFF files from an earlier session, TINA asks whether to use it anyway (files with identical names would be replaced) or choose another folder. Logs are never overwritten, because each log filename includes the date and time.
 
 #### Step 4 — Set correction parameters (calibration round)
 
@@ -157,10 +159,14 @@ The background correction settings dialog will open. This is the core of the cal
 | Parameter | Guidance |
 |---|---|
 | Rolling ball radius (RBR) | The most important parameter. Start with 50 pixels. If your fluorescent structures are large relative to the field of view, try a higher value first (75–100). If structures are small and dense, try lower (25–40). See [Section 5](#5-choosing-a-rolling-ball-radius) for detailed guidance. |
-| Light background | Tick this if your images have a light (bright) background — for example, H&E or DAB staining. Leave unticked for most fluorescence images. |
 | Sliding paraboloid | An alternative rolling-ball algorithm that can perform better on images with very uneven illumination. Ticked by default; untick if results look over-smoothed. |
 | Disable smoothing | By default, ImageJ smooths the background estimate before subtracting it. Tick this to skip that smoothing. Only useful if you notice smoothing artefacts in your previews. |
 | Apply median filter | A light noise reduction step (radius = 1 pixel) applied after background correction. Recommended for most fluorescence images. |
+
+> 📋 **Note: no separate "Light background" option**
+> Versions before 1.1.0 also had a Light background checkbox. Because TINA already inverts light-background images through the original image polarity setting, ticking that box as well applied a light-background correction to an image that was already dark-background. From v1.1.0, light-background images are handled only through the polarity setting.
+
+The settings log is updated after every round, so if you cancel part-way through, the rounds you completed are still recorded.
 
 #### Step 5 — Review preview images
 
@@ -195,7 +201,7 @@ After assessing all test images, TINA will show a round summary beside the **Con
 
 #### Step 8 — Record your final settings
 
-When you select **No - I have chosen my signal optimisation settings**, TINA will display a final settings dialog. Enter the rolling ball radius and options you have chosen. These values are saved to the signal refinement log. They are also what you will enter manually in Workflow 2.
+When you select **No - I have chosen my signal optimisation settings**, TINA will display a final settings dialog, prefilled with the settings from your last round. Check or change the rolling ball radius and options you have chosen. These values are saved to the signal refinement log. They are also what you will enter manually in Workflow 2.
 
 TINA will display a completion message and confirm the location of the output folder. Your preview images and log are now saved.
 
@@ -208,7 +214,9 @@ TINA will display a completion message and confirm the location of the output fo
 TINA will ask you to select:
 
 - **Input folder:** the folder containing all TIFF images you want to process. TINA will find and process every `.tif` and `.tiff` file in this folder.
-- **Output folder:** where standardised TIFF images and the processing log will be saved. Use a separate folder from your inputs.
+- **Output folder:** where standardised TIFF images and the processing log will be saved. This must be a different folder from your inputs; TINA will ask you to choose again if it is the same.
+
+If some output files already exist in the output folder (for example from an earlier run), TINA asks whether to skip those images, overwrite the existing files, or cancel.
 
 #### Step 2 — Enter processing parameters
 
@@ -219,23 +227,24 @@ The signal standardisation dialog will appear. Have your signal refinement log o
 | Group or image set name | A label for this batch (e.g., "Batch1_IF"). Used in the log filename. |
 | Output filename suffix | Text appended to each output filename (default: `_standardised`). For example, `image01.tif` becomes `image01_standardised.tif`. |
 | Original image polarity | Match this to what you entered in Workflow 1. |
-| Output image polarity | The polarity you want in your output files. Usually the same as input. Change only if downstream analysis requires a specific polarity. |
+| Output image polarity | The polarity you want in your output files. Every image has a dark background after correction; if you choose light background with dark signal, every output image is inverted before saving. Choose dark background unless your downstream analysis needs light-background images. |
 | Rolling ball radius | Enter the value you selected in Workflow 1. |
-| Light background | Match to your Workflow 1 selection. |
 | Sliding paraboloid | Match to your Workflow 1 selection. |
 | Disable smoothing | Match to your Workflow 1 selection. |
 | Apply median filter | Match to your Workflow 1 selection. |
 
 #### Step 3 — Processing
 
-Click **OK**. TINA will process each TIFF file in the input folder automatically. A progress indicator will be visible in the FIJI status bar. Do not close FIJI or open other files while batch processing is running. When complete, TINA will display a summary message showing how many images were processed and where the log was saved.
+Click **OK**. TINA will process each TIFF file in the input folder automatically. A progress bar and the current filename are shown in the FIJI status bar. Hidden system files (names starting with `.`, such as macOS `._image.tif` files) are ignored and listed in the log. If an image cannot be opened, or is multi-plane, TINA records it in the log and moves on to the next image. Do not close FIJI or open other files while batch processing is running. When complete, TINA will display a summary message showing how many images were processed and where the log was saved.
 
 #### Step 4 — Check your outputs
 
 Navigate to your output folder. You should find:
 
 - **One standardised TIFF per input image** — named `[original_name][suffix].tif`
-- **A processing log** — a plain-text file named `[group_name]_signal_standardisation_log.txt`, containing all parameter values, file counts, timestamps, and a step-by-step description of the processing pipeline
+- **A processing log** — a plain-text file named `[group_name]_signal_standardisation_log_[YYYYMMDD-HHMMSS].txt`, containing all parameter values, the ImageJ/Java/OS versions, timestamps, a step-by-step description of the processing pipeline, and one line per image with its outcome (OK, FAILED, NOT SUPPORTED or SKIPPED), image type and size, and any polarity warning
+
+The completion message summarises how many images were processed, failed, or skipped, and how many had a polarity warning. Check any images listed as failed or with a polarity warning before analysis.
 
 Open a sample of output images in FIJI to verify they look as expected before proceeding to downstream analysis.
 
@@ -268,17 +277,17 @@ As a general rule: the RBR should be at least as large as the largest object you
 |---|---|
 | `[settings]_[image]_processed.tif` | Background-corrected preview image with your chosen LUT applied. One per test image per calibration round. |
 | `[settings]_[image]_binary.tif` | Binary (thresholded) version of the processed preview. One per test image per calibration round. |
-| `[group]_signal_refinement_log.txt` | Complete calibration log: group name, all tested RBR values and options, per-image assessments for every round, and final selected parameters. |
+| `[group]_signal_refinement_log_[YYYYMMDD-HHMMSS].txt` | Complete calibration log: group name, software environment, test image paths, all tested RBR values and options, per-image assessments for every round, and final selected parameters. |
 
 ### 6.2 Signal Standardisation outputs
 
 | File | Description |
 |---|---|
 | `[image][suffix].tif` | Standardised 8-bit TIFF. Background-corrected, polarity-standardised, calibration metadata preserved. |
-| `[group]_signal_standardisation_log.txt` | Full batch processing log: parameters, file count, start/end timestamps, elapsed time, and step-by-step pipeline description. |
+| `[group]_signal_standardisation_log_[YYYYMMDD-HHMMSS].txt` | Full batch processing log: parameters, software environment, start/end timestamps, elapsed time, step-by-step pipeline description, and per-image outcomes. |
 
 > 📋 **Keep your logs**
-> Both log files are designed to be included as supplementary data in publications. They provide a complete, machine-readable record of your preprocessing, which satisfies data transparency requirements and enables others to reproduce your pipeline exactly.
+> Both log files are designed to be included as supplementary data in publications. They provide a complete plain-text record of your preprocessing, including the software versions used, to support data transparency and reproducibility.
 
 ---
 
@@ -292,6 +301,9 @@ As a general rule: the RBR should be at least as large as the largest object you
 | Binary image is entirely white or entirely black | An entirely white binary suggests the image is very low contrast after correction (possibly over-corrected). An entirely black binary suggests no signal was detected above threshold (possibly heavily over-corrected, or image polarity is set incorrectly). Check your polarity setting. |
 | Batch processing finishes immediately with zero images processed | TINA only processes `.tif` and `.tiff` files. Check that your input folder contains files with these extensions. Note that `.TIF` (uppercase) should also be detected. |
 | Output images look different from previews | Preview images in Workflow 1 are displayed with a specific LUT for visual assessment. Output images from Workflow 2 are saved with the Grays LUT and should be identical in pixel values to what the previews showed. Open an output image, reset brightness/contrast, and compare. |
+| TINA says some test images cannot be used | The image could not be opened, or it is multi-plane (a stack, multichannel or time-series file). TINA v1.1.0 processes single-plane images only. Split channels or slices into separate TIFFs first. |
+| Polarity warning | After the polarity step, the image's most common pixel value was above mid-grey, so its background may still be light. Check that the original image polarity setting matches your images. Images with very dense signal can trigger this warning even when the setting is correct; the warning never changes processing. |
+| Some images are listed as FAILED or NOT SUPPORTED in the log | FAILED means the file could not be opened (it may be corrupt or not a real TIFF). NOT SUPPORTED means it is multi-plane. The rest of the batch is still processed. |
 | Processing log is missing | The log is saved to the output folder. If the output folder path contains unusual characters, the log filename may have been sanitised. Check the folder directly. |
 
 ---
