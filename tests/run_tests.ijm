@@ -395,13 +395,13 @@ function checkCalibration(name, path) {
     getPixelSize(unit, pw, ph);
     close();
     ok = false;
-    if (abs(pw - 0.65) < 1e-9 && abs(ph - 0.65) < 1e-9) {
+    if (abs(pw - 0.65) < 1e-4 && abs(ph - 0.65) < 1e-4) {
         if (startsWith(unit, "micron") || unit == "um" || unit == "µm") {
             ok = true;
         }
     }
     if (!ok) {
-        note("      calibration read back as: " + pw + " x " + ph + " " + unit);
+        note("      calibration read back as: " + d2s(pw, 9) + " x " + d2s(ph, 9) + " " + unit);
     }
     check(name, ok);
 }

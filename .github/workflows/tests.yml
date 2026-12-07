@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        java: ["21"]  # add "8" back once the suite is stable
+        java: ["8", "21"]
         imagej: ["1.54p"]
     steps:
       - uses: actions/checkout@v4
